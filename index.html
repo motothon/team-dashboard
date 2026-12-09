@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>チーム進捗ダッシュボード</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%231f4f86'/%3E%3C/svg%3E" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <header>
+      <h1>チーム進捗ダッシュボード</h1>
+      <p>公開リポジトリの、開いているプルリクエストを表示します。</p>
+    </header>
+    <form id="repo-form">
+      <label for="repository">リポジトリ</label>
+      <input
+        id="repository"
+        name="repository"
+        type="text"
+        placeholder="owner/repo"
+        autocomplete="off"
+        spellcheck="false"
+        required
+      />
+      <button id="submit" type="submit">表示</button>
+    </form>
+    <p id="message" class="message" role="status"></p>
+    <div id="pr-list"></div>
+  </body>
+</html>

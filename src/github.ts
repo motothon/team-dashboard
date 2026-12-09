@@ -1,0 +1,139 @@
+import type { PullRequest } from "./types.ts";
+
+export type GitHubErrorKind =
+  | "invalid_repository"
+  | "not_found"
+  | "rate_limit"
+  | "unavailable";
+
+export class GitHubRequestError extends Error {
+  readonly kind: GitHubErrorKind;
+  readonly status?: number;
+
+  constructor(kind: GitHubErrorKind, status?: number) {
+    super(kind);
+    this.name = "GitHubRequestError";
+    this.kind = kind;
+    this.status = status;
+  }
+}
+
+const MESSAGES: Record<GitHubErrorKind, string> = {
+  invalid_repository: "リポジトリ名は owner/repo の形式で入力してください。",
+  not_found: "リポジトリが見つかりません。owner/repo を確認してください。",
+  rate_limit:
+    "GitHub API のレート制限に達しました。しばらく時間をおいてから再度お試しください。",
+  unavailable:
+    "プルリクエストを取得できませんでした。しばらく時間をおいてから再度お試しください。",
+};
+
+export const EMPTY_PULL_REQUESTS_MESSAGE = "開いているプルリクエストはありません。";
+
+export function githubErrorMessage(error: unknown): string {
+  if (error instanceof GitHubRequestError) return MESSAGES[error.kind];
+  return MESSAGES.unavailable;
+}
+
+const NAME = /^[A-Za-z0-9_.-]+$/;
+/** 100 pull requests per page. Stop after 1,000 so one search cannot walk the API without bound. */
+const MAX_PAGES = 10;
+
+function parseRepository(input: string): { owner: string; repo: string } {
+  const parts = input.trim().split("/");
+  if (parts.length !== 2 || !NAME.test(parts[0] ?? "") || !NAME.test(parts[1] ?? "")) {
+    throw new GitHubRequestError("invalid_repository");
+  }
+  return { owner: parts[0], repo: parts[1] };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function toPullRequest(value: unknown): PullRequest {
+  if (!isRecord(value)) throw new GitHubRequestError("unavailable");
+
+  const user = value.user;
+  const author = isRecord(user) && typeof user.login === "string" ? user.login : "";
+  const state = value.state === "open" || value.state === "closed" ? value.state : null;
+  if (
+    typeof value.number !== "number" ||
+    typeof value.title !== "string" ||
+    typeof value.html_url !== "string" ||
+    state === null ||
+    typeof value.created_at !== "string" ||
+    typeof value.updated_at !== "string"
+  ) {
+    throw new GitHubRequestError("unavailable");
+  }
+
+  const merged =
+    typeof value.merged === "boolean" ? value.merged : typeof value.merged_at === "string";
+
+  return {
+    number: value.number,
+    title: value.title,
+    url: value.html_url,
+    author,
+    draft: value.draft === true,
+    state,
+    merged,
+    createdAt: value.created_at,
+    updatedAt: value.updated_at,
+  };
+}
+
+function nextPageUrl(link: string | null): string | null {
+  if (!link) return null;
+  const match = /<([^>]+)>;\s*rel="next"/.exec(link);
+  return match?.[1] ?? null;
+}
+
+async function fetchPage(url: string): Promise<{ items: unknown[]; next: string | null }> {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      headers: {
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+      },
+    });
+  } catch {
+    throw new GitHubRequestError("unavailable");
+  }
+
+  if (response.status === 404) throw new GitHubRequestError("not_found", 404);
+  if (response.status === 403 || response.status === 429) {
+    throw new GitHubRequestError("rate_limit", response.status);
+  }
+  if (!response.ok) throw new GitHubRequestError("unavailable", response.status);
+
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    throw new GitHubRequestError("unavailable", response.status);
+  }
+  if (!Array.isArray(body)) throw new GitHubRequestError("unavailable", response.status);
+
+  return { items: body, next: nextPageUrl(response.headers.get("Link")) };
+}
+
+/** Load open pull requests for `owner/repo`. Rendering stays outside this function. */
+export async function fetchOpenPullRequests(repository: string): Promise<PullRequest[]> {
+  const { owner, repo } = parseRepository(repository);
+  const pulls: PullRequest[] = [];
+  const seen = new Set<string>();
+  let url: string | null =
+    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls?state=open&per_page=100`;
+
+  for (let page = 0; url && page < MAX_PAGES; page += 1) {
+    if (seen.has(url)) break;
+    seen.add(url);
+    const result = await fetchPage(url);
+    for (const item of result.items) pulls.push(toPullRequest(item));
+    url = result.next;
+  }
+
+  return pulls;
+}
