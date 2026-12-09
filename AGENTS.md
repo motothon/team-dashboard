@@ -11,7 +11,7 @@
 実行時の依存はありません。依存は `package.json` の `devDependencies` だけです。
 
 - Node.js は `package.json` の `engines` で `>=22` です。CI は `.github/workflows/ci.yml` で Node.js 22 を使います。
-- TypeScript は `~5.8.3` です。Vite は `^6.3.5` です。Vitest は `^5.1.2` です。happy-dom は `^21.0.4` です。ESLint は `^9.39.5` です。typescript-eslint は `^8.75.0` です。`@eslint-community/eslint-plugin-eslint-comments` は `^4.8.1` です。knip は `^6.55.0` です。
+- TypeScript は `~5.8.3` です。Vite は `^6.3.5` です。Vitest は `^5.1.2` です。happy-dom は `^21.0.4` です。ESLint は `^10.16.0` です。`@eslint/js` は `^10.0.1` です。typescript-eslint は `^8.75.0` です。`@eslint-community/eslint-plugin-eslint-comments` は `^4.8.1` です。knip は `^6.55.0` です。
 - `package.json` の `type` は `module` です。
 - `tsconfig.json` の `target` は `ES2022`、`module` は `ESNext` です。`strict`、`noEmit`、`noUnusedLocals`、`noUnusedParameters`、`allowImportingTsExtensions` が有効です。`include` は `src` です。
 

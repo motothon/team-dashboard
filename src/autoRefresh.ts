@@ -191,7 +191,7 @@ export function createAutoRefresh(options: CreateAutoRefreshOptions): AutoRefres
     inflight = done;
 
     void (async () => {
-      let outcome: RefreshOutcome = "error";
+      let outcome: RefreshOutcome;
       let delayMs: number | undefined;
       try {
         const result = readLoadResult(await options.load());

@@ -26,7 +26,7 @@ export function describe(pid) {
 
 function children(pid) {
   const kids = [];
-  let entries = [];
+  let entries;
   try {
     entries = readdirSync("/proc");
   } catch {
@@ -48,7 +48,7 @@ function children(pid) {
 function listenInodes(port) {
   const inodes = new Set();
   for (const file of ["/proc/net/tcp", "/proc/net/tcp6"]) {
-    let text = "";
+    let text;
     try {
       text = readFileSync(file, "utf8");
     } catch {
@@ -81,7 +81,7 @@ function isListening(pid, port) {
   const inodes = listenInodes(target);
   if (inodes.size === 0) return false;
   for (const id of treePids(pid)) {
-    let fds = [];
+    let fds;
     try {
       fds = readdirSync(`/proc/${id}/fd`);
     } catch {
@@ -152,8 +152,8 @@ function writeIdentity(runDir, pid) {
 function teardown(runDir) {
   const pidPath = path.join(runDir, pidFileName);
   const identityPath = path.join(runDir, identityFileName);
-  let pidText = "";
-  let identity = null;
+  let pidText;
+  let identity;
   try {
     pidText = readFileSync(pidPath, "utf8").trim();
   } catch {

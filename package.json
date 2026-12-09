@@ -16,7 +16,8 @@
   },
   "devDependencies": {
     "@eslint-community/eslint-plugin-eslint-comments": "^4.8.1",
-    "eslint": "^9.39.5",
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
     "happy-dom": "^21.0.4",
     "knip": "^6.55.0",
     "typescript": "~5.8.3",
