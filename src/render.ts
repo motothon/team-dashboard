@@ -1,4 +1,4 @@
-import { listStatus } from "./status.ts";
+import { reviewStatusLabel, reviewStatusOf } from "./reviewStatus.ts";
 import type { PullRequest } from "./types.ts";
 
 /**
@@ -33,10 +33,11 @@ export function renderPullRequestList(
 }
 
 function renderRow(pullRequest: PullRequest): HTMLTableRowElement {
+  const status = reviewStatusOf(pullRequest);
   const row = document.createElement("tr");
   row.className = "pr-row";
   row.dataset.number = String(pullRequest.number);
-  row.dataset.status = listStatus(pullRequest);
+  row.dataset.status = status;
 
   const title = document.createElement("a");
   title.className = "pr-title";
@@ -52,9 +53,14 @@ function renderRow(pullRequest: PullRequest): HTMLTableRowElement {
   authorCell.className = "pr-author";
   authorCell.textContent = pullRequest.author;
 
+  const label = document.createElement("span");
+  label.className = "pr-status-label";
+  label.dataset.status = status;
+  label.textContent = reviewStatusLabel(status);
+
   const statusCell = document.createElement("td");
   statusCell.className = "pr-status";
-  statusCell.textContent = listStatus(pullRequest);
+  statusCell.append(label);
 
   row.append(titleCell, authorCell, statusCell);
   return row;
