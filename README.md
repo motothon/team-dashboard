@@ -54,9 +54,10 @@ npm run typecheck
 - `src/types.ts` — `PullRequest`（`number`, `title`, `url`, `author`, `draft`, `state`, `merged`, `createdAt`, `updatedAt`）
 - `src/github.ts` — `fetchOpenPullRequests("owner/repo")` が開いている `PullRequest[]` を返す。`fetchRecentMergedPullRequests` は直近にマージされたPRを最大10件、`fetchPullRequestReviews` は1件分のレビューを返す
 - `src/loadDashboard.ts` — `loadDashboardPullRequests("owner/repo")` が開いているPRと直近マージを返す。変わっていないPRは保存した状態を使い、上限内のPRだけレビューを取る。取れなかったPRの状態は null（画面では状態未取得）
-- `src/reviewStatus.ts` — `ReviewStatus` と `REVIEW_STATUSES`（`awaiting_review` / `changes_requested` / `approved` / `merged`）。`reviewStatusOf` が行の状態、`reviewStatusLabel` が日本語（レビュー待ち・要修正・合格・マージ済み）。絞り込みと集計はこの一覧を共有する。レビュアーごとの最新は `APPROVED`・`CHANGES_REQUESTED`・`DISMISSED` のうち最も新しいもの。`COMMENTED` と `PENDING` は無視する。`DISMISSED` が最新のレビュアーは承認にも要修正にも数えない
-- `src/filter.ts` — `filterPullRequests` が取得済みの行を状態と作成者で絞る。画面の状態は `ReviewStatus`。条件は描き直しても残る
+- `src/reviewCache.ts` — 開いているPRの状態を `updatedAt` と一緒に localStorage へリポジトリごとに保存する。使えない値は読み飛ばす
+- `src/reviewStatus.ts` — `ReviewStatus` と `REVIEW_STATUSES`（`awaiting_review` / `changes_requested` / `approved` / `merged`）。画面は `listedStatusOf` の `ListedStatus`（`ReviewStatus` か、状態未取得の `unfetched`）。`reviewStatusLabel` が日本語（レビュー待ち・要修正・合格・マージ済み）。絞り込みと集計はこの一覧を共有する。レビュアーごとの最新は `APPROVED`・`CHANGES_REQUESTED`・`DISMISSED` のうち最も新しいもの。`COMMENTED` と `PENDING` は無視する。`DISMISSED` が最新のレビュアーは承認にも要修正にも数えない
+- `src/filter.ts` — `filterPullRequests` が取得済みの行を状態と作成者で絞る。画面の状態は `listedStatusOf`。状態を選ぶと状態未取得の行は隠れる。条件は描き直しても残る
 - `src/summary.ts` — `summarizePullRequests(pullRequests, statusOf, statuses)` が状態別・作成者別の件数を返す。画面は絞り込み前の全件を渡す
 - `src/render.ts` — `renderPullRequestList(pullRequests, container)` が一覧描画の唯一の入口。渡された全件の集計を一覧の上に出し、表は絞り込んだ行だけを描く
-- `src/status.ts` — `listStatus`（`open` / `draft`）。旧・未使用。画面は `reviewStatusOf` / `REVIEW_STATUSES` を使う。既存テストの例として残している
+- `src/status.ts` — `listStatus`（`open` / `draft`）。旧・未使用。画面は `listedStatusOf` / `REVIEW_STATUSES` を使う。既存テストの例として残している
 - `src/autoRefresh.ts` — 再取得の間隔、タブ非表示の停止、失敗しても直前の一覧を残す判断。再取得は `loadDashboardPullRequests` を通す。次の間隔は `refreshDelayMs`（全部取れていれば実際の呼び出し回数、状態未取得が残っていればリセット時刻）

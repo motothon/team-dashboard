@@ -10,26 +10,7 @@ export const REFRESH_INTERVAL_MS = 30 * 60 * 1000;
  */
 export const AUTOMATIC_REQUEST_BUDGET = 50;
 
-const OPEN_PAGE_SIZE = 100;
-const CLOSED_PULL_PAGES = 2;
 const HOUR_MS = 60 * 60 * 1000;
-
-/**
- * Requests one display may spend.
- * Open-list pages are 100 pull requests each and at least one.
- * Closed pull requests are counted as two pages, the maximum used for that list.
- * Each open pull request may also cost one reviews request.
- */
-export function estimateRequestsPerLoad(openCount: number): number {
-  const openPages = Math.max(1, Math.ceil(openCount / OPEN_PAGE_SIZE));
-  return openPages + CLOSED_PULL_PAGES + openCount;
-}
-
-/** max(30 minutes, estimate / 50 × 1 hour). Recomputed after each successful load. */
-export function refreshIntervalMs(openCount: number): number {
-  const estimated = estimateRequestsPerLoad(openCount);
-  return Math.max(REFRESH_INTERVAL_MS, (estimated * HOUR_MS) / AUTOMATIC_REQUEST_BUDGET);
-}
 
 /**
  * The unauthenticated primary limit window is one hour. After a rate-limit
@@ -39,10 +20,8 @@ export const RATE_LIMIT_WAIT_MS = 60 * 60 * 1000;
 
 export type RefreshOutcome = "ok" | "error" | "rate_limit";
 
-/** A successful load can carry the open-pull-request count or an explicit next delay. */
-export type RefreshLoadResult =
-  | RefreshOutcome
-  | { outcome: RefreshOutcome; openCount?: number; delayMs?: number };
+/** A successful load can carry the next delay. */
+export type RefreshLoadResult = RefreshOutcome | { outcome: RefreshOutcome; delayMs?: number };
 
 /**
  * Next automatic reload.
@@ -139,7 +118,7 @@ export type AutoRefresh = {
 
 type CreateAutoRefreshOptions = {
   load: () => Promise<RefreshLoadResult>;
-  /** Used until a successful load reports an open count. */
+  /** Used until a successful load sets the next delay. */
   intervalMs?: number;
   rateLimitWaitMs?: number;
   isHidden?: () => boolean;
@@ -148,11 +127,10 @@ type CreateAutoRefreshOptions = {
 
 function readLoadResult(result: RefreshLoadResult): {
   outcome: RefreshOutcome;
-  openCount?: number;
   delayMs?: number;
 } {
   if (typeof result === "string") return { outcome: result };
-  return result;
+  return { outcome: result.outcome, delayMs: result.delayMs };
 }
 
 export function createAutoRefresh(options: CreateAutoRefreshOptions): AutoRefresh {
@@ -214,12 +192,10 @@ export function createAutoRefresh(options: CreateAutoRefreshOptions): AutoRefres
 
     void (async () => {
       let outcome: RefreshOutcome = "error";
-      let openCount: number | undefined;
       let delayMs: number | undefined;
       try {
         const result = readLoadResult(await options.load());
         outcome = result.outcome;
-        openCount = result.openCount;
         delayMs = result.delayMs;
       } catch {
         outcome = "error";
@@ -227,7 +203,6 @@ export function createAutoRefresh(options: CreateAutoRefreshOptions): AutoRefres
       if (inflight === done) inflight = undefined;
       if (!stopped && runEpoch === epoch) {
         if (outcome === "ok" && delayMs !== undefined) intervalMs = delayMs;
-        else if (outcome === "ok" && openCount !== undefined) intervalMs = refreshIntervalMs(openCount);
         schedule(outcome === "rate_limit" ? rateLimitWaitMs : intervalMs);
       }
       resolveDone();

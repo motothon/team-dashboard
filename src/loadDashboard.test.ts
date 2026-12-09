@@ -426,6 +426,90 @@ describe("loadDashboardPullRequests within the rate limit", () => {
   });
 });
 
+describe("load stays inside the remaining count from the first response", () => {
+  async function loadWithRemaining(start: number, openCount: number) {
+    let left = start;
+    let known = false;
+    let forbiddenAfterKnown = 0;
+    const open = Array.from({ length: openCount }, (_, index) =>
+      pull({ number: index + 1, updated_at: minute(index) }),
+    );
+    const headers = (remaining: number) => ({
+      "x-ratelimit-limit": "60",
+      "x-ratelimit-remaining": String(remaining),
+      "x-ratelimit-reset": String(RESET_SECONDS),
+    });
+    const fetchMock = stubFetch((url) => {
+      if (known && left <= 0) {
+        forbiddenAfterKnown += 1;
+        return json({ message: "API rate limit exceeded" }, 403, headers(0));
+      }
+      if (left <= 0) {
+        known = true;
+        return json({ message: "API rate limit exceeded" }, 403, headers(0));
+      }
+      left -= 1;
+      known = true;
+      const quota = headers(left);
+      if (url.includes("state=open")) return listPage(open, url, quota);
+      if (url.includes("state=closed")) {
+        return json(
+          [pull({ number: 900, state: "closed", merged_at: "2026-12-08T00:00:00Z" })],
+          200,
+          quota,
+        );
+      }
+      return json([review()], 200, quota);
+    });
+
+    const outcome = await loadDashboardPullRequests(
+      openCount > 100 ? "expressjs/express" : "ljharb/qs",
+    ).then(
+      (load) => ({ ok: true as const, load }),
+      (error: unknown) => ({ ok: false as const, error }),
+    );
+
+    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(Math.max(start, 1));
+    expect(forbiddenAfterKnown).toBe(0);
+    return outcome;
+  }
+
+  it.each([0, 1, 2, 3, 4, 5, 60])(
+    "express with %i calls left makes no 403 after the remaining count is known",
+    async (start) => {
+      const outcome = await loadWithRemaining(start, 150);
+      if (start >= 3) {
+        expect(outcome.ok).toBe(true);
+        if (outcome.ok) expect(outcome.load.hitRateLimit).toBe(false);
+      } else {
+        expect(outcome.ok).toBe(false);
+        if (!outcome.ok) {
+          expect(outcome.error).toMatchObject({ kind: "rate_limit", status: 403 });
+          expect(outcome.error).toMatchObject({
+            rateLimit: { limit: 60, remaining: 0, resetAtMs: RESET_SECONDS * 1000 },
+          });
+        }
+      }
+    },
+  );
+
+  it.each([0, 1, 2, 3, 4, 5, 60])(
+    "qs with %i calls left makes no 403 after the remaining count is known",
+    async (start) => {
+      const outcome = await loadWithRemaining(start, 10);
+      if (start >= 2) {
+        expect(outcome.ok).toBe(true);
+        if (outcome.ok && start === 60) {
+          expect(outcome.load.pullRequests.filter((row) => row.status !== null).length).toBeGreaterThan(10);
+        }
+      } else {
+        expect(outcome.ok).toBe(false);
+        if (!outcome.ok) expect(outcome.error).toMatchObject({ kind: "rate_limit" });
+      }
+    },
+  );
+});
+
 describe("loadDashboardPullRequests review cache", () => {
   const KEY = "team-dashboard:review-status:octocat/hello-world";
 

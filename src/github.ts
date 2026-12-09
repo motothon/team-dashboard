@@ -10,12 +10,14 @@ export type GitHubErrorKind =
 export class GitHubRequestError extends Error {
   readonly kind: GitHubErrorKind;
   readonly status?: number;
+  readonly rateLimit: RateLimit | null;
 
-  constructor(kind: GitHubErrorKind, status?: number) {
+  constructor(kind: GitHubErrorKind, status?: number, rateLimit: RateLimit | null = null) {
     super(kind);
     this.name = "GitHubRequestError";
     this.kind = kind;
     this.status = status;
+    this.rateLimit = rateLimit;
   }
 }
 
@@ -120,10 +122,17 @@ function headerCount(headers: Headers, name: string): number | null {
   return value && /^\d+$/.test(value) ? Number(value) : null;
 }
 
+function rateLimitReached(log: RateLimitLog | undefined): boolean {
+  return log?.rateLimit !== null && log?.rateLimit !== undefined && log.rateLimit.remaining === 0;
+}
+
 async function fetchPage(
   url: string,
   log?: RateLimitLog,
 ): Promise<{ items: unknown[]; next: string | null }> {
+  if (rateLimitReached(log)) {
+    throw new GitHubRequestError("rate_limit", 403, log?.rateLimit ?? null);
+  }
   if (log) log.requestCount += 1;
   let response: Response;
   try {
@@ -141,7 +150,7 @@ async function fetchPage(
   if (response.status === 404) throw new GitHubRequestError("not_found", 404);
   if (response.status === 403 || response.status === 429) {
     if (log) log.maxRequests = 0;
-    throw new GitHubRequestError("rate_limit", response.status);
+    throw new GitHubRequestError("rate_limit", response.status, log?.rateLimit ?? null);
   }
   if (!response.ok) throw new GitHubRequestError("unavailable", response.status);
 

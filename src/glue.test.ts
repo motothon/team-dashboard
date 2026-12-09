@@ -313,7 +313,7 @@ describe("the dashboard within the rate limit", () => {
     expect(required<HTMLParagraphElement>("#rate-limit").textContent).toBe(rateLine(0));
   });
 
-  it("keeps the rows and the rate line when a list hits the limit, and clears the line for another repository", async () => {
+  it("keeps the rows and shows the failed response's rate limit, then clears it for another repository", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     document.body.innerHTML = PAGE;
     let remaining = 60;
@@ -344,7 +344,7 @@ describe("the dashboard within the rate limit", () => {
     openListLimited = true;
     refreshButton().click();
     await until(() => messageText().includes("レート制限"));
-    expect(required<HTMLParagraphElement>("#rate-limit").textContent).toBe(rateLine(56));
+    expect(required<HTMLParagraphElement>("#rate-limit").textContent).toBe(rateLine(0));
     expect(rowLabels()).toEqual(rowsBefore);
 
     required<HTMLInputElement>("#repository").value = "octocat/missing";

@@ -128,6 +128,9 @@ async function loadRepository(): Promise<RefreshLoadResult> {
       filters.hidden = true;
     }
     const kind = error instanceof GitHubRequestError ? error.kind : "unavailable";
+    if (error instanceof GitHubRequestError && error.kind === "rate_limit" && error.rateLimit) {
+      setRateLimit(error.rateLimit);
+    }
     setMessage(githubErrorMessage(error), kind);
     return decision.outcome;
   } finally {
