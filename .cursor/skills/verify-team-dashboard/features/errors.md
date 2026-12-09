@@ -21,7 +21,7 @@
 Preconditions:
 
 - モックが `https://api.github.com/` だけを横取りしている。
-- 403 の応答は `x-ratelimit-remaining: 0`。
+- 200 は `x-ratelimit-limit`、`x-ratelimit-remaining`、`x-ratelimit-reset` を付ける。403 と 429 は残量 0 と、同じ 3 つのヘッダを付ける。
 
 - **初回の制限.** すべての GET を 403、別の実行で 429 にする。`data-kind` は `rate_limit`。`tr.pr-row` は 0。`#filters` は hidden。`.pr-summary` はない。`__pending()[0].delay` は 3600000。
 - **500 と 404.** `data-kind` は `unavailable` と `not_found`。

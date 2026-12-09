@@ -30,7 +30,7 @@ function expect(name, condition) {
   if (!condition) failures.push(name);
 }
 
-const shifted = judgeC11({ actual: 11_232_000, expected: 11_232_001, forbidden: 11_952_000 });
+const shifted = judgeC11({ actual: 11_160_000, expected: 11_160_001, forbidden: 11_952_000 });
 expect("a result", shifted.result === "fail");
 expect("a exit", exitCode(verdictOf([shifted])) === 1);
 
@@ -38,7 +38,7 @@ const child = spawnSync(process.execPath, [
   "--input-type=module",
   "--eval",
   `import { exitCode, judgeC11, verdictOf } from ${JSON.stringify(pathToFileURL(path.join(skillRoot, "lib/checks.mjs")).href)};
-   const result = judgeC11({ actual: 11232000, expected: 11232001, forbidden: 11952000 });
+   const result = judgeC11({ actual: 11160000, expected: 11160001, forbidden: 11952000 });
    if (result.result !== "fail") process.exit(3);
    process.exit(exitCode(verdictOf([result])));`,
 ], { encoding: "utf8" });
@@ -91,11 +91,27 @@ const capped = judgeC13({
 });
 expect("d13", capped.result === "fail");
 expect("d13 exit", exitCode(verdictOf([capped])) === 1);
+const overBudget = judgeC13({
+  targets: [{ name: "express", perDisplay: 155, remaining: 60 }],
+});
+expect("d13 budget", overBudget.result === "fail");
+const inside = judgeC13({
+  targets: [{ name: "express", perDisplay: 56, remaining: 60 }],
+});
+expect("d13 inside", inside.result === "pass");
 
-const strict = judgeC14({ afterFirst403: 95, strict: true });
-expect("d14", strict.result === "fail");
-const gap = judgeC14({ afterFirst403: 95, strict: false });
-expect("d14 gap", gap.result === "known_gap");
+const late = judgeC14({
+  scenarios: [{ name: "403/60", getsAfter: 3, failureSeen: true, gets: 10, remaining: 60 }],
+});
+expect("d14", late.result === "fail");
+const stopped = judgeC14({
+  scenarios: [{ name: "403/60", getsAfter: 0, failureSeen: true, gets: 7, remaining: 60 }],
+});
+expect("d14 stop", stopped.result === "pass");
+const unseen = judgeC14({
+  scenarios: [{ name: "403/60", getsAfter: 0, failureSeen: false, gets: 7, remaining: 60 }],
+});
+expect("d14 unseen", unseen.result === "fail");
 
 expect("remain 30", sameTargets(chooseRealTargets(30, policy), ["qs", "team-dashboard"]));
 expect("remain 29", sameTargets(chooseRealTargets(29, policy), ["team-dashboard"]));

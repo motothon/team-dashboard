@@ -36,7 +36,9 @@ npm ci
 
 画面の操作は puppeteer-core。安定したハンドルは `#repository`、`#submit`、`#updated-at`、`#refresh-now`、`#message`、`#filters`、`#filter-status`、`#filter-author`、`#pr-list`、`tr.pr-row`、`.pr-title`、`.pr-author`、`.pr-status-label`、`.pr-summary`、`.pr-filter-empty`。
 
-`https://api.github.com/` だけを横取りする。OPTIONS は 204 で、GET の回数に入れない。403 には `x-ratelimit-remaining: 0` を付ける。実データの同じ URL は 2 回目から記録を再生する。再生も GET の回数に入る。時計は 1000ms 以上の `setTimeout` だけを仮想化し、`__setOffset`、`__fireNext`、`__pending`、`__setVis` で進める。
+`https://api.github.com/` だけを横取りする。OPTIONS は 204 で、GET の回数に入れない。200 には `x-ratelimit-limit`、`x-ratelimit-remaining`、`x-ratelimit-reset` を付ける。残量 N は段階ごとに決まり、1 回の 200 で 1 減る。0 になったあとの GET は 403（段階が 429 なら 429）で、残量 0 を付ける。新しい段階の前に `localStorage` を消す。実データの同じ URL は 2 回目から記録を再生する。再生も GET の回数に入る。時計は 1000ms 以上の `setTimeout` だけを仮想化し、`__setOffset`、`__fireNext`、`__pending`、`__setVis` で進める。
+
+1 回の表示の GET は `max(R, 1)` 以下。R は段階の開始時の残量。予約の間隔は、状態未取得が残っていれば `max(1800000, reset までの時間)`、取り切っていれば `max(1800000, その表示の GET * 3600000 / 50)`。固定の間隔表は使わない。
 
 終了コードは 0（fail なし）、1（fail あり）、2（doctor が不健康）。known_gap は終了コードに影響しない。skipped があり fail がないときは verdict が incomplete。
 

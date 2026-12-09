@@ -10,8 +10,10 @@ import {
   check,
   chooseRealTargets,
   classifyReviewStatus,
+  delayFromObservation,
   exitCode,
   intervalCountingMerged,
+  intervalFromGets,
   judgeC04,
   judgeC06,
   judgeC11,
@@ -20,7 +22,6 @@ import {
   judgeC15,
   judgeC21,
   judgeRows,
-  refreshIntervalMs,
   summarize,
   verdictOf,
 } from "../lib/checks.mjs";
@@ -147,7 +148,7 @@ function judgeStructure() {
   const typeLines = rgLines("export type PullRequest =");
   const fetchLines = rgLines("fetch\\(");
   const defLines = rgLines("function renderPullRequestList");
-  const callLines = rgLines("renderPullRequestList\\(").filter((line) => !line.includes("function renderPullRequestList"));
+  const callLines = rgLines("renderPullRequestList\\(", ["-g", "!*.test.ts"]).filter((line) => !line.includes("function renderPullRequestList"));
   const typeOk = typeLines.length === 1 && typeLines[0].startsWith("src/types.ts:");
   const fetchOk = fetchLines.length === 1 && fetchLines[0].startsWith("src/github.ts:");
   const defOk = defLines.length === 1 && defLines[0].startsWith("src/render.ts:");
@@ -159,8 +160,8 @@ function judgeStructure() {
   });
 }
 
-function rgLines(pattern) {
-  const result = spawnSync("rg", ["-n", pattern, "src"], { cwd: root, encoding: "utf8" });
+function rgLines(pattern, extra = []) {
+  const result = spawnSync("rg", ["-n", pattern, "src", ...extra], { cwd: root, encoding: "utf8" });
   return (result.stdout ?? "").split("\n").filter(Boolean);
 }
 
@@ -177,6 +178,7 @@ async function runBrowser() {
   net = await attach(page, {
     realDir,
     realRepos: [policy.repos.qs, policy.repos["team-dashboard"]],
+    resetInSeconds: policy.resetInSeconds,
     onEntry(entry) {
       appendFileSync(requestLog, `${JSON.stringify(entry)}\n`);
     },
@@ -270,19 +272,34 @@ async function runManualRefresh(fixture) {
 async function runVisibility(fixture) {
   await phase("C23", { fixture, repository: policy.repos.screen });
   const before = net.gets("C23");
+  const listBefore = listGets("C23");
   await page.evaluate(() => window.__setVis("hidden"));
   const hiddenPending = await pending();
   await setOffset(fixture.intervalMs + 2000);
   const mid = net.gets("C23");
+  const listMid = listGets("C23");
   const stillHidden = await pending();
   await page.evaluate(() => window.__setVis("visible"));
   await settle();
-  const after = net.gets("C23");
-  const displayGets = fixture.openPages + fixture.closedPages + fixture.openCount;
-  const ok = hiddenPending.length === 0 && stillHidden.length === 0 && mid === before && after - mid === displayGets;
+  const listAfter = listGets("C23");
+  const listDisplay = fixture.openPages + fixture.closedPages;
+  const ok = hiddenPending.length === 0
+    && stillHidden.length === 0
+    && mid === before
+    && listMid === listBefore
+    && listAfter - listMid === listDisplay;
   checks.push(check("C23", ok ? "pass" : "fail", {
-    expected: "非表示の間は予約も GET も 0。戻したとき期限が切れていれば 1 回だけ取得",
-    actual: { hiddenPending: hiddenPending.length, stillHidden: stillHidden.length, before, mid, after, displayGets },
+    expected: "非表示の間は予約も GET も 0。戻したときは一覧の GET が 1 回分",
+    actual: {
+      hiddenPending: hiddenPending.length,
+      stillHidden: stillHidden.length,
+      before,
+      mid,
+      listBefore,
+      listMid,
+      listAfter,
+      listDisplay,
+    },
     evidence: await shot("C23-visibility.png"),
   }));
 }
@@ -309,40 +326,33 @@ async function runMock() {
   const delay = (await pending())[0]?.delay ?? null;
   checks.push(judgeC11({
     actual: delay,
-    expected: policy.intervalsMs["152"],
+    expected: intervalFromGets(perDisplay),
     forbidden: intervalCountingMerged(152, 10),
   }));
-  await advanceBy(3_600_000);
-  const hour = net.gets("C10");
-  calls.express = {
-    perDisplay,
-    hour,
-    afterFirst403: null,
-    openPages: countKind("C10", "open"),
-    closedPages: countKind("C10", "closed"),
-    openCount: express.openCount,
-  };
-  intervals.push(await proveInterval("C12-152", express, policy.repos.express, { reuse: true }));
+  intervals.push(await proveInterval("C12-152", express, policy.repos.express, {
+    reuse: true,
+    displayGets: perDisplay,
+  }));
   const c12ok = intervals.every((item) => item.ok);
   checks.push(check("C12", c12ok ? "pass" : "fail", {
-    expected: policy.intervalsMs,
+    expected: "max(1800000, その表示の GET * 3600000 / 50)",
     actual: Object.fromEntries(intervals.map((item) => [item.open, item])),
     evidence: "screens/C12-152.png",
     note: "期限の 1ms 前は更新せず、期限ちょうどで更新する",
   }));
 
-  await show("C14", express, policy.repos.express, { forbidFrom: policy.firstForbiddenAt });
-  calls.express.afterFirst403 = net.afterFirst403("C14");
-  checks.push(judgeC14({ afterFirst403: calls.express.afterFirst403, strict: policy.strict }));
-  await shot("C14-after-403.png");
-
+  const capped = await measureCappedExpress(express);
+  calls.express = capped;
   measured.push({
     name: "express",
-    perDisplay: calls.express.perDisplay,
-    openPages: calls.express.openPages,
-    closedPages: calls.express.closedPages,
-    openCount: calls.express.openCount,
+    perDisplay: capped.perDisplay,
+    remaining: policy.expressRemaining,
+    openPages: capped.openPages,
+    closedPages: capped.closedPages,
+    openCount: express.openCount,
   });
+  checks.push(await runLimitProbes(express));
+  await shot("C14-after-403.png");
 
   await runInitialRateLimit(403);
   await runInitialRateLimit(429);
@@ -368,7 +378,9 @@ async function proveInterval(phaseName, fixture, repository, options = {}) {
   const start = await page.evaluate(() => window.__clockStart);
   const offset = timer.fireAt - start;
   const updated = (await readDom()).updatedAt;
-  const getsBefore = net.gets(phaseName);
+  const getsBefore = options.reuse ? options.displayGets : net.gets(phaseName);
+  const phaseGets = net.gets(phaseName);
+  const expected = intervalFromGets(getsBefore);
   await setOffset(offset - 1);
   const midGets = net.gets(phaseName);
   const midUpdated = (await readDom()).updatedAt;
@@ -376,16 +388,55 @@ async function proveInterval(phaseName, fixture, repository, options = {}) {
   await settle();
   const after = await readDom();
   const mergedLeft = after.rows.filter((row) => row.status === "merged").length;
-  const ok = timer.delay === fixture.intervalMs
-    && midGets === getsBefore
+  const ok = timer.delay === expected
+    && midGets === phaseGets
     && midUpdated === updated
-    && net.gets(phaseName) > getsBefore
+    && net.gets(phaseName) > phaseGets
     && after.summaryPresent
     && after.filtersHidden === false
     && mergedLeft === fixture.mergedCount
     && after.rows.length === fixture.rows.length;
   if (fixture.openCount === 152) await shot("C12-152.png");
-  return { open: fixture.openCount, ok, delay: timer.delay, expected: fixture.intervalMs, mergedLeft };
+  return { open: fixture.openCount, ok, delay: timer.delay, expected, gets: getsBefore, mergedLeft };
+}
+
+async function measureCappedExpress(express) {
+  const phaseName = "C15-express";
+  await show(phaseName, express, policy.repos.express, { remaining: policy.expressRemaining });
+  const perDisplay = net.gets(phaseName);
+  await advanceBy(3_600_000);
+  const hour = net.gets(phaseName);
+  return {
+    perDisplay,
+    hour,
+    openPages: countKind(phaseName, "open"),
+    closedPages: countKind(phaseName, "closed"),
+    openCount: express.openCount,
+    remaining: policy.expressRemaining,
+  };
+}
+
+async function runLimitProbes(express) {
+  const scenarios = [];
+  const probes = [
+    { remaining: 60, limitStatus: 403, holdBurst: true },
+    { remaining: 60, limitStatus: 429, holdBurst: true },
+    { remaining: 5, limitStatus: 403, failAt: 3 },
+    { remaining: 5, limitStatus: 429, failAt: 3 },
+  ];
+  for (const probe of probes) {
+    const phaseName = `C14-${probe.limitStatus}-${probe.remaining}`;
+    await show(phaseName, express, policy.repos.express, probe);
+    scenarios.push({
+      name: `${probe.limitStatus}/N=${probe.remaining}`,
+      remaining: probe.remaining,
+      gets: net.gets(phaseName),
+      getsAfter: net.getsAfterFailure(phaseName),
+      failureSeen: net.failureSeen(phaseName),
+      burst: net.state.burstSize ?? 0,
+    });
+  }
+  return judgeC14({ scenarios });
 }
 
 async function runInitialRateLimit(status) {
@@ -553,15 +604,24 @@ async function runRealTarget(id, name) {
     interval = (await pending())[0]?.delay ?? null;
   }
   const model = modelReal(repository);
-  const mismatches = judgeRows(first.rows, model.expected);
+  const comparable = first.rows.filter((row) => row.status !== "unfetched");
+  const mismatches = judgeRows(comparable, model.expected);
+  const hasUnfetched = first.rows.some((row) => row.status === "unfetched");
+  const nowMs = await page.evaluate(() => Date.now());
+  const expectedInterval = delayFromObservation({
+    gets: perDisplay,
+    hasUnfetched,
+    resetAtMs: model.resetAtMs,
+    nowMs,
+  });
   const ok = first.rowCount === model.rows.length
     && first.rowCount === model.openCount + model.mergedCount
     && model.mergedCount <= 10
     && first.summaryTotal === `合計 ${model.rows.length}件`
     && mismatches.length === 0
-    && interval === refreshIntervalMs(model.openCount);
+    && interval === expectedInterval;
   checks.push(check(id, ok ? "pass" : "fail", {
-    expected: "行数 = 開いている件数 + マージ済み(10以下)、集計の合計 = 行数、判定器と一致、間隔が式と一致",
+    expected: "行数 = 開いている件数 + マージ済み(10以下)、集計の合計 = 行数、取れた行は判定器と一致、間隔が GET 数か reset と一致",
     actual: {
       rowCount: first.rowCount,
       openCount: model.openCount,
@@ -569,21 +629,23 @@ async function runRealTarget(id, name) {
       summaryTotal: first.summaryTotal,
       mismatches: mismatches.slice(0, 5),
       interval,
-      expectedInterval: refreshIntervalMs(model.openCount),
+      expectedInterval,
+      hasUnfetched,
     },
     evidence: await shot(`${id}.png`),
   }));
   calls[name] = {
     perDisplay,
     hour,
-    afterFirst403: null,
     openPages: model.openPages,
     closedPages: model.closedPages,
     openCount: model.openCount,
+    remaining: model.remaining,
   };
   measured.push({
     name,
     perDisplay,
+    remaining: model.remaining,
     openPages: model.openPages,
     closedPages: model.closedPages,
     openCount: model.openCount,
@@ -631,7 +693,30 @@ function modelReal(repository) {
     mergedCount: merged.length,
     openPages: openUrls.length,
     closedPages: closedUrls.length,
+    remaining: modelRemaining(repository),
+    resetAtMs: modelReset(repository),
   };
+}
+
+function modelRemaining(repository) {
+  let first = null;
+  for (const entry of net.state.entries) {
+    if (entry.method !== "GET" || entry.remaining == null) continue;
+    if (!entry.url.includes(`/repos/${repository}/`)) continue;
+    first = Number(entry.remaining);
+    break;
+  }
+  return first == null ? null : first + 1;
+}
+
+function modelReset(repository) {
+  let reset = null;
+  for (const entry of net.state.entries) {
+    if (entry.method !== "GET" || entry.reset == null) continue;
+    if (!entry.url.includes(`/repos/${repository}/`)) continue;
+    reset = Number(entry.reset) * 1000;
+  }
+  return reset;
 }
 
 function apiToRow(value) {
@@ -668,6 +753,14 @@ function pushCallChecks() {
   const expressHour = calls.express.hour;
   if (expressHour == null && qsHour == null && teamHour == null) return;
   if (qsHour == null || teamHour == null || expressHour == null) {
+    if (expressHour != null && expressHour > policy.hourBudget) {
+      checks.push(check("C15", "known_gap", {
+        expected: `express は ${policy.hourBudget} 以下`,
+        actual: { qs: qsHour, "team-dashboard": teamHour, express: expressHour },
+        note: "known_gap は express だけ",
+      }));
+      return;
+    }
     checks.push(check("C15", "skipped", {
       note: "1 時間の GET が揃っていない",
       actual: { qs: qsHour, "team-dashboard": teamHour, express: expressHour },
@@ -699,6 +792,7 @@ async function show(phaseName, fixture, repository, fields = {}) {
 
 async function fresh() {
   await page.goto(args.base, { waitUntil: "domcontentloaded" });
+  await page.evaluate(() => localStorage.clear());
   await page.waitForSelector("#repository");
   await drainTimers();
 }
@@ -706,7 +800,10 @@ async function fresh() {
 async function phase(phaseName, fields) {
   current.fixture = fields.fixture ?? current.fixture;
   current.repository = fields.repository ?? current.repository;
-  net.begin(phaseName, fields);
+  net.begin(phaseName, {
+    remaining: policy.defaultRemaining,
+    ...fields,
+  });
   await page.evaluate((value) => { window.__phase = value; }, phaseName);
 }
 
@@ -785,6 +882,16 @@ function summaryMatches(dom, rows) {
     return got.label === authorLabel(item.author) && got.count === `${item.count}件`;
   });
   return statusOk && authorOk;
+}
+
+function listGets(phaseName) {
+  let count = 0;
+  for (const entry of net.state.entries) {
+    if (entry.phase !== phaseName || entry.method !== "GET") continue;
+    const parsed = parsePullUrl(entry.url);
+    if (parsed && parsed.kind !== "reviews") count += 1;
+  }
+  return count;
 }
 
 function countKind(phaseName, kind) {
