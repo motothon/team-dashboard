@@ -10,12 +10,17 @@ import {
   type FilterOption,
 } from "./filter.ts";
 import { reviewStatusLabel, reviewStatusOf } from "./reviewStatus.ts";
-import { LIST_STATUSES, listStatus } from "./status.ts";
+import { summarizePullRequests } from "./summary.ts";
+import { LIST_STATUSES, listStatus, type ListStatus } from "./status.ts";
 import type { PullRequest } from "./types.ts";
 
+/** Shown even at zero. Keep this list in step with the keys `listStatus` returns. */
+const SUMMARY_STATUSES: readonly ListStatus[] = ["open", "draft"];
+
 /**
- * The only draw entry point. Pass the loaded rows; the held filter is applied here,
- * so a later refresh can call this again without dropping the current criteria.
+ * The only draw entry point. Pass the full fetched list: the summary counts
+ * every row, and the held filter is applied to the table only, so a later
+ * refresh can call this again without dropping the current criteria.
  * Replacing the container leaves the filter controls, which sit outside it, in place.
  */
 export function renderPullRequestList(
@@ -28,7 +33,7 @@ export function renderPullRequestList(
   }
 
   const visible = filterPullRequests(pullRequests, filterCriteria(), listStatus);
-  container.replaceChildren();
+  container.replaceChildren(renderSummary(pullRequests));
   if (visible.length === 0) {
     if (pullRequests.length > 0) container.append(noMatch());
     return;
@@ -52,6 +57,73 @@ export function renderPullRequestList(
 
   table.append(thead, tbody);
   container.append(table);
+}
+
+function renderSummary(pullRequests: readonly PullRequest[]): HTMLElement {
+  const summary = summarizePullRequests(pullRequests, listStatus, SUMMARY_STATUSES);
+  const section = document.createElement("section");
+  section.className = "pr-summary";
+
+  const heading = document.createElement("h2");
+  heading.className = "pr-summary-heading";
+  heading.textContent = "集計";
+
+  const total = document.createElement("p");
+  total.className = "pr-summary-total";
+  total.textContent = `合計 ${summary.total}件`;
+
+  section.append(
+    heading,
+    total,
+    renderSummaryGroup(
+      "状態",
+      summary.byStatus.map((item) => ({ label: item.status, count: item.count })),
+    ),
+    renderSummaryGroup(
+      "作成者",
+      summary.byAuthor.map((item) => ({
+        label: item.author || "（不明）",
+        count: item.count,
+      })),
+    ),
+  );
+  return section;
+}
+
+function renderSummaryGroup(
+  heading: string,
+  items: readonly { label: string; count: number }[],
+): HTMLElement {
+  const group = document.createElement("div");
+  group.className = "pr-summary-group";
+
+  const title = document.createElement("h3");
+  title.textContent = heading;
+  group.append(title);
+
+  if (items.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "pr-summary-empty";
+    empty.textContent = "0件";
+    group.append(empty);
+    return group;
+  }
+
+  const list = document.createElement("ul");
+  list.className = "pr-summary-counts";
+  for (const item of items) {
+    const row = document.createElement("li");
+    const label = document.createElement("span");
+    label.className = "pr-summary-label";
+    label.textContent = item.label;
+    const count = document.createElement("span");
+    count.className = "pr-summary-count";
+    count.textContent = `${item.count}件`;
+    row.append(label, count);
+    list.append(row);
+  }
+  group.append(list);
+  return group;
 }
 
 function renderRow(pullRequest: PullRequest): HTMLTableRowElement {

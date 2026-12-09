@@ -45,5 +45,7 @@ npm run typecheck
 - `src/github.ts` — `fetchOpenPullRequests("owner/repo")` が開いている `PullRequest[]` を返す。`fetchRecentMergedPullRequests` は直近にマージされたPRを最大10件、`fetchPullRequestReviews` は1件分のレビューを返す
 - `src/loadDashboard.ts` — `loadDashboardPullRequests("owner/repo")` が開いているPRと直近マージを返し、開いているPRにレビューを付ける
 - `src/reviewStatus.ts` — `ReviewStatus`（`awaiting_review` / `changes_requested` / `approved` / `merged`）。`reviewStatusOf` が行の状態、`reviewStatusLabel` が日本語（レビュー待ち・要修正・合格・マージ済み）。レビュアーごとの最新は `APPROVED`・`CHANGES_REQUESTED`・`DISMISSED` のうち最も新しいもの。`COMMENTED` と `PENDING` は無視する。`DISMISSED` が最新のレビュアーは承認にも要修正にも数えない
-- `src/render.ts` — `renderPullRequestList(pullRequests, container)` が一覧描画の唯一の入口
-- `src/status.ts` — `listStatus`（`open` / `draft`）。旧・未使用。画面では使っていない
+- `src/filter.ts` — `filterPullRequests` が取得済みの行を状態と作成者で絞る。条件は描き直しても残る
+- `src/summary.ts` — `summarizePullRequests(pullRequests, statusOf, statuses)` が状態別・作成者別の件数を返す
+- `src/render.ts` — `renderPullRequestList(pullRequests, container)` が一覧描画の唯一の入口。渡された全件の集計を一覧の上に出し、表は絞り込んだ行だけを描く
+- `src/status.ts` — `listStatus`（`open` / `draft`）。絞り込みと集計はまだこの関数を使う。行の色と文字は `reviewStatusOf`

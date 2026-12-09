@@ -2,6 +2,7 @@ import {
   criteriaFromControls,
   resetFilterCriteria,
   setFilterCriteria,
+  setSourcePullRequests,
   sourcePullRequests,
 } from "./filter.ts";
 import { EMPTY_PULL_REQUESTS_MESSAGE, GitHubRequestError, githubErrorMessage } from "./github.ts";
@@ -36,7 +37,8 @@ async function showRepository(repository: string): Promise<void> {
   submit.disabled = true;
   resetFilterCriteria();
   filters.hidden = true;
-  renderPullRequestList([], list);
+  // A zero summary is only for a fetch that succeeded with no rows.
+  clearList();
   setMessage("読み込み中…", "loading");
   try {
     const pullRequests = await loadDashboardPullRequests(repository);
@@ -44,7 +46,7 @@ async function showRepository(repository: string): Promise<void> {
     filters.hidden = false;
   } catch (error) {
     filters.hidden = true;
-    renderPullRequestList([], list);
+    clearList();
     const kind = error instanceof GitHubRequestError ? error.kind : "unavailable";
     setMessage(githubErrorMessage(error), kind);
   } finally {
@@ -56,6 +58,12 @@ function showLoaded(pullRequests: readonly PullRequest[]): void {
   renderPullRequestList(pullRequests, list);
   if (pullRequests.length === 0) setMessage(EMPTY_PULL_REQUESTS_MESSAGE, "empty");
   else setMessage("", "");
+}
+
+/** Drop the list without painting a zero summary. */
+function clearList(): void {
+  setSourcePullRequests([]);
+  list.replaceChildren();
 }
 
 function setMessage(text: string, kind: string): void {
