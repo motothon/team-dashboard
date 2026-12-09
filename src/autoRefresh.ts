@@ -1,16 +1,35 @@
 import { GitHubRequestError } from "./github.ts";
 
-/**
- * Twice an hour.
- *
- * Unauthenticated GitHub REST allows 60 requests per hour. Issue #2 can add
- * one request for recently merged pull requests and one reviews request per
- * open pull request. About 15 open pull requests is then
- * 1 + 1 + 15 = 17 requests per refresh, and 2 refreshes use about 34.
- * The other ~26 cover one manual refresh (another ~17) plus a second page
- * or a failed retry. Every 15 minutes would be ~68 requests and does not fit.
- */
+/** Shortest automatic reload. A larger open list waits longer than this. */
 export const REFRESH_INTERVAL_MS = 30 * 60 * 1000;
+
+/**
+ * Requests per hour reserved for automatic reloads.
+ * The unauthenticated cap is 60; the other 10 are left for a manual refresh.
+ * The first display and manual refreshes are not subtracted here.
+ */
+export const AUTOMATIC_REQUEST_BUDGET = 50;
+
+const OPEN_PAGE_SIZE = 100;
+const CLOSED_PULL_PAGES = 2;
+const HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * Requests one display may spend.
+ * Open-list pages are 100 pull requests each and at least one.
+ * Closed pull requests are counted as two pages, the maximum used for that list.
+ * Each open pull request may also cost one reviews request.
+ */
+export function estimateRequestsPerLoad(openCount: number): number {
+  const openPages = Math.max(1, Math.ceil(openCount / OPEN_PAGE_SIZE));
+  return openPages + CLOSED_PULL_PAGES + openCount;
+}
+
+/** max(30 minutes, estimate / 50 × 1 hour). Recomputed after each successful load. */
+export function refreshIntervalMs(openCount: number): number {
+  const estimated = estimateRequestsPerLoad(openCount);
+  return Math.max(REFRESH_INTERVAL_MS, (estimated * HOUR_MS) / AUTOMATIC_REQUEST_BUDGET);
+}
 
 /**
  * The unauthenticated primary limit window is one hour. After a rate-limit
@@ -19,6 +38,11 @@ export const REFRESH_INTERVAL_MS = 30 * 60 * 1000;
 export const RATE_LIMIT_WAIT_MS = 60 * 60 * 1000;
 
 export type RefreshOutcome = "ok" | "error" | "rate_limit";
+
+/** A successful load can carry the open-pull-request count that sets the next delay. */
+export type RefreshLoadResult =
+  | RefreshOutcome
+  | { outcome: RefreshOutcome; openCount: number };
 
 export type RefreshDecision<T> = {
   items: readonly T[];
@@ -93,15 +117,24 @@ export type AutoRefresh = {
 };
 
 type CreateAutoRefreshOptions = {
-  load: () => Promise<RefreshOutcome>;
+  load: () => Promise<RefreshLoadResult>;
+  /** Used until a successful load reports an open count. */
   intervalMs?: number;
   rateLimitWaitMs?: number;
   isHidden?: () => boolean;
   onVisibilityChange?: (listener: () => void) => () => void;
 };
 
+function readLoadResult(result: RefreshLoadResult): {
+  outcome: RefreshOutcome;
+  openCount?: number;
+} {
+  if (typeof result === "string") return { outcome: result };
+  return result;
+}
+
 export function createAutoRefresh(options: CreateAutoRefreshOptions): AutoRefresh {
-  const intervalMs = options.intervalMs ?? REFRESH_INTERVAL_MS;
+  let intervalMs = options.intervalMs ?? REFRESH_INTERVAL_MS;
   const rateLimitWaitMs = options.rateLimitWaitMs ?? RATE_LIMIT_WAIT_MS;
   const isHidden = options.isHidden ?? (() => false);
 
@@ -159,13 +192,17 @@ export function createAutoRefresh(options: CreateAutoRefreshOptions): AutoRefres
 
     void (async () => {
       let outcome: RefreshOutcome = "error";
+      let openCount: number | undefined;
       try {
-        outcome = await options.load();
+        const result = readLoadResult(await options.load());
+        outcome = result.outcome;
+        openCount = result.openCount;
       } catch {
         outcome = "error";
       }
       if (inflight === done) inflight = undefined;
       if (!stopped && runEpoch === epoch) {
+        if (outcome === "ok" && openCount !== undefined) intervalMs = refreshIntervalMs(openCount);
         schedule(outcome === "rate_limit" ? rateLimitWaitMs : intervalMs);
       }
       resolveDone();

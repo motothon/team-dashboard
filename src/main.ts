@@ -2,7 +2,7 @@ import {
   createAutoRefresh,
   decideRefresh,
   formatLocalTimestamp,
-  type RefreshOutcome,
+  type RefreshLoadResult,
 } from "./autoRefresh.ts";
 import {
   EMPTY_PULL_REQUESTS_MESSAGE,
@@ -52,7 +52,7 @@ async function showRepository(repository: string): Promise<void> {
   await refresh.refreshNow();
 }
 
-async function loadRepository(): Promise<RefreshOutcome> {
+async function loadRepository(): Promise<RefreshLoadResult> {
   const repository = requested;
   const serial = ++requestSerial;
   setBusy(true);
@@ -76,7 +76,7 @@ async function loadRepository(): Promise<RefreshOutcome> {
     if (decision.updateTimestamp) setUpdatedAt(new Date());
     if (pullRequests.length === 0) setMessage(EMPTY_PULL_REQUESTS_MESSAGE, "empty");
     else setMessage("", "");
-    return decision.outcome;
+    return { outcome: decision.outcome, openCount: pullRequests.length };
   } catch (error) {
     if (serial !== requestSerial) return "ok";
     const decision = decideRefresh({

@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GitHubRequestError } from "./github.ts";
 import {
+  AUTOMATIC_REQUEST_BUDGET,
   createAutoRefresh,
   decideRefresh,
+  estimateRequestsPerLoad,
   formatLocalTimestamp,
-  RATE_LIMIT_WAIT_MS,
   REFRESH_INTERVAL_MS,
+  refreshIntervalMs,
   type RefreshOutcome,
 } from "./autoRefresh.ts";
 
@@ -80,18 +82,29 @@ describe("formatLocalTimestamp", () => {
   });
 });
 
-describe("refresh budget", () => {
-  it("polls twice an hour and waits out a rate limit for at least an hour", () => {
-    const refreshesPerHour = (60 * 60 * 1000) / REFRESH_INTERVAL_MS;
-    expect(refreshesPerHour).toBe(2);
-    expect(RATE_LIMIT_WAIT_MS).toBeGreaterThan(REFRESH_INTERVAL_MS);
-    expect(RATE_LIMIT_WAIT_MS).toBeGreaterThanOrEqual(60 * 60 * 1000);
+describe("estimateRequestsPerLoad", () => {
+  it("keeps the 30 minute floor when the open list is small", () => {
+    expect(estimateRequestsPerLoad(0)).toBe(1 + 2 + 0);
+    expect(estimateRequestsPerLoad(15)).toBe(1 + 2 + 15);
+    expect(refreshIntervalMs(0)).toBe(REFRESH_INTERVAL_MS);
+    expect(refreshIntervalMs(15)).toBe(REFRESH_INTERVAL_MS);
+  });
 
-    // 1 open-list page + 1 merged list + one reviews call for each of 15 pull requests.
-    const callsPerRefresh = 17;
-    const automaticCalls = refreshesPerHour * callsPerRefresh;
-    expect(automaticCalls).toBeLessThanOrEqual(40);
-    expect(automaticCalls + callsPerRefresh).toBeLessThanOrEqual(60);
+  it("stretches the interval from the estimate when the open list is large", () => {
+    const openCount = 50;
+    const estimated = estimateRequestsPerLoad(openCount);
+    expect(estimated).toBe(1 + 2 + openCount);
+    const stretched = (estimated * 60 * 60 * 1000) / AUTOMATIC_REQUEST_BUDGET;
+    expect(stretched).toBeGreaterThan(REFRESH_INTERVAL_MS);
+    expect(refreshIntervalMs(openCount)).toBe(stretched);
+  });
+
+  it("counts a new open-list page at 101 pull requests", () => {
+    expect(estimateRequestsPerLoad(100)).toBe(1 + 2 + 100);
+    expect(estimateRequestsPerLoad(101)).toBe(2 + 2 + 101);
+    expect(refreshIntervalMs(100)).toBe((103 * 60 * 60 * 1000) / AUTOMATIC_REQUEST_BUDGET);
+    expect(refreshIntervalMs(101)).toBe((105 * 60 * 60 * 1000) / AUTOMATIC_REQUEST_BUDGET);
+    expect(refreshIntervalMs(101)).toBeGreaterThan(refreshIntervalMs(100));
   });
 });
 
@@ -222,6 +235,26 @@ describe("createAutoRefresh", () => {
     expect(load).toHaveBeenCalledTimes(1);
 
     await vi.advanceTimersByTimeAsync(599);
+    expect(load).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("schedules the next reload at the stretched interval for that open count", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const openCount = 100;
+    const interval = refreshIntervalMs(openCount);
+    expect(interval).toBeGreaterThan(REFRESH_INTERVAL_MS);
+    const load = vi.fn(async () => ({ outcome: "ok" as const, openCount }));
+    const auto = createAutoRefresh({ load, isHidden: () => false });
+
+    auto.start();
+    await auto.refreshNow();
+    expect(load).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(REFRESH_INTERVAL_MS);
+    expect(load).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(interval - REFRESH_INTERVAL_MS - 1);
     expect(load).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(load).toHaveBeenCalledTimes(2);
