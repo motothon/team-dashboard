@@ -50,5 +50,5 @@ npm run typecheck
 - `src/filter.ts` — `filterPullRequests` が取得済みの行を状態と作成者で絞る。画面の状態は `ReviewStatus`。条件は描き直しても残る
 - `src/summary.ts` — `summarizePullRequests(pullRequests, statusOf, statuses)` が状態別・作成者別の件数を返す。画面は絞り込み前の全件を渡す
 - `src/render.ts` — `renderPullRequestList(pullRequests, container)` が一覧描画の唯一の入口。渡された全件の集計を一覧の上に出し、表は絞り込んだ行だけを描く
-- `src/status.ts` — `listStatus`（`open` / `draft`）。土台の関数として残している。画面の絞り込みと集計では使わない
+- `src/status.ts` — `listStatus`（`open` / `draft`）。旧・未使用。画面は `reviewStatusOf` / `REVIEW_STATUSES` を使う。既存テストの例として残している
 - `src/autoRefresh.ts` — 再取得の間隔、タブ非表示の停止、失敗しても直前の一覧を残す判断。再取得は `loadDashboardPullRequests` を通し、`estimateRequestsPerLoad` には開いているPRの件数だけを渡す

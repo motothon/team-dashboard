@@ -56,7 +56,7 @@ authorSelect.addEventListener("change", onFilterChange);
 
 function onFilterChange(): void {
   setFilterCriteria(criteriaFromControls(statusSelect.value, authorSelect.value));
-  showLoaded(sourcePullRequests());
+  renderPullRequestList(sourcePullRequests(), list);
 }
 
 async function showRepository(repository: string): Promise<void> {
@@ -115,15 +115,9 @@ async function loadRepository(): Promise<RefreshLoadResult> {
   }
 }
 
-function showLoaded(pullRequests: readonly PullRequest[]): void {
-  renderPullRequestList(pullRequests, list);
-  if (pullRequests.length === 0) setMessage(EMPTY_PULL_REQUESTS_MESSAGE, "empty");
-  else setMessage("", "");
-}
-
-/** The only caller of the list entry point. Nodes outside `#pr-list` stay put. */
+/** Redraw the loaded rows. The message stays with the last fetch. */
 function paintPullRequests(items: readonly PullRequest[]): void {
-  showLoaded(items);
+  renderPullRequestList(items, list);
 }
 
 /** Drop the list without painting a zero summary. */

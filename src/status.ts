@@ -1,12 +1,13 @@
 import type { PullRequest } from "./types.ts";
 
 /**
- * Label shown in the list today (open / draft).
- * Later tasks can replace this function without changing the render entry point.
+ * Legacy open/draft label. Unused on screen.
+ * The screen uses `reviewStatusOf` and `REVIEW_STATUSES` from reviewStatus.ts.
+ * Kept as an example status function for the existing tests.
  */
 export type ListStatus = "open" | "draft";
 
-/** Keys `listStatus` can return, in menu order. Keep this list in step with that function. */
+/** Keys `listStatus` returns, for those tests. The on-screen menu is `REVIEW_STATUSES`. */
 export const LIST_STATUSES: readonly ListStatus[] = ["open", "draft"];
 
 export function listStatus(pullRequest: PullRequest): ListStatus {

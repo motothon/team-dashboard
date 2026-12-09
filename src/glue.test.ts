@@ -143,7 +143,62 @@ describe("the combined dashboard", () => {
     expect(rowLabels().filter((label) => label === "マージ済み")).toHaveLength(10);
     expect(summaryTotal()).toBe("合計 25件");
   });
+
+  it("keeps the error after a failed reload when the filter changes", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    document.body.innerHTML = PAGE;
+
+    let openLoads = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (url.includes("/reviews")) return json([]);
+        if (url.includes("state=closed")) return json(mergedPulls);
+        if (url.includes("state=open")) {
+          openLoads += 1;
+          if (openLoads > 1) {
+            return new Response(JSON.stringify({ message: "rate limit" }), { status: 403 });
+          }
+          return json(openPulls);
+        }
+        throw new Error(`unexpected ${url}`);
+      }),
+    );
+
+    await import("./main.ts");
+    const input = required<HTMLInputElement>("#repository");
+    input.value = "ljharb/qs";
+    required<HTMLFormElement>("#repo-form").dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+    await until(() => summaryTotal() === "合計 25件" && !refreshButton().disabled);
+    await vi.advanceTimersByTimeAsync(0);
+
+    const updatedAt = required<HTMLParagraphElement>("#updated-at").textContent;
+    refreshButton().click();
+    await until(() => messageText().includes("レート制限"));
+
+    expect(required<HTMLParagraphElement>("#message").dataset.kind).toBe("rate_limit");
+    expect(required<HTMLParagraphElement>("#updated-at").textContent).toBe(updatedAt);
+    expect(rowLabels().filter((label) => label === "マージ済み")).toHaveLength(10);
+    expect(summaryTotal()).toBe("合計 25件");
+
+    choose(required<HTMLSelectElement>("#filter-status"), "マージ済み");
+    expect(messageText()).toContain("レート制限");
+    expect(required<HTMLParagraphElement>("#message").dataset.kind).toBe("rate_limit");
+    expect(rowLabels()).toEqual(Array.from({ length: 10 }, () => "マージ済み"));
+    expect(summaryTotal()).toBe("合計 25件");
+
+    choose(required<HTMLSelectElement>("#filter-status"), "すべて");
+    expect(messageText()).toContain("レート制限");
+    expect(rowLabels().filter((label) => label === "マージ済み")).toHaveLength(10);
+  });
 });
+
+function messageText(): string {
+  return document.querySelector("#message")?.textContent ?? "";
+}
 
 function openListLoads(): number {
   const fetchMock = vi.mocked(fetch);
