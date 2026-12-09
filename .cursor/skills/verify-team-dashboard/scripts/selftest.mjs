@@ -4,7 +4,7 @@
  * This process exits 0. The cases it spawns exit 1.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -281,35 +281,6 @@ function listen(port) {
   });
 }
 
-function portOpen(port) {
-  return new Promise((resolve) => {
-    const socket = net.connect(port, "127.0.0.1");
-    socket.once("connect", () => {
-      socket.end();
-      resolve(true);
-    });
-    socket.once("error", () => resolve(false));
-  });
-}
-
-function portFree(port) {
-  return new Promise((resolve) => {
-    const server = net.createServer();
-    server.once("error", () => resolve(false));
-    server.listen(port, "127.0.0.1", () => {
-      server.close(() => resolve(true));
-    });
-  });
-}
-
-function pidFileIs(pid) {
-  try {
-    return readFileSync(path.join(runDir, "server.pid"), "utf8").trim() === String(pid);
-  } catch {
-    return false;
-  }
-}
-
 function cmdlineHas(port) {
   const needle = `--port\u0000${port}\u0000`;
   for (const entry of readdirSync("/proc")) {
@@ -381,18 +352,6 @@ async function serve(statusCode) {
     }
   });
   if (!opened) throw new Error(`status ${statusCode} did not start`);
-  return { child, pid: child.pid, port };
-}
-
-async function blackhole() {
-  const probe = await listen(0);
-  const port = probe.port;
-  await new Promise((resolve) => probe.server.close(resolve));
-  const child = spawn(process.execPath, ["-e", `const net=require("net"); net.createServer((socket)=>{socket.on("error",()=>{});}).listen(${port},"127.0.0.1"); setInterval(()=>{},1000);`], {
-    stdio: "ignore",
-  });
-  const opened = await waitFor(() => portOpen(port));
-  if (!opened) throw new Error("blackhole did not start");
   return { child, pid: child.pid, port };
 }
 
