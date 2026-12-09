@@ -58,7 +58,6 @@ writeFileSync(staticLog, "");
 
 const doctor = JSON.parse(readFileSync(path.join(out, "doctor.json"), "utf8"));
 const remainingBefore = doctor.rateLimit?.remaining ?? null;
-const realTargets = resolveRealTargets(realMode, remainingBefore);
 
 try {
   if (want("static")) runStatic();
@@ -103,13 +102,6 @@ process.exit(exitCode(verdict));
 
 function want(name) {
   return suite === "all" || suite === name;
-}
-
-function resolveRealTargets(mode, remaining) {
-  if (mode === "skip") return [];
-  if (mode === "force") return ["qs", "team-dashboard"];
-  if (remaining == null) return [];
-  return chooseRealTargets(remaining, policy);
 }
 
 function runStatic() {
@@ -194,9 +186,9 @@ async function runBrowser() {
       return responseFor(current.fixture, current.repository, url) ?? { status: 404, body: [] };
     },
   });
+  if (want("real")) await runReal();
   if (want("screen")) await runScreen();
   if (want("mock")) await runMock();
-  if (want("real")) await runReal();
 }
 
 async function runScreen() {
@@ -517,21 +509,28 @@ async function oneReloadError(status) {
 }
 
 async function runReal() {
-  if (!realTargets.includes("qs")) {
-    checks.push(check("C08", "skipped", { note: skipNote("qs"), expected: "ljharb/qs", actual: remainingBefore }));
+  const live = await readRateLimit();
+  const remaining = live?.remaining ?? remainingBefore;
+  const targets = realMode === "skip"
+    ? []
+    : realMode === "force"
+      ? ["qs", "team-dashboard"]
+      : chooseRealTargets(remaining, policy);
+  if (!targets.includes("qs")) {
+    checks.push(check("C08", "skipped", { note: skipNote("qs", remaining), expected: "ljharb/qs", actual: remaining }));
   } else {
     await runRealTarget("C08", "qs");
   }
-  if (!realTargets.includes("team-dashboard")) {
-    checks.push(check("C09", "skipped", { note: skipNote("team-dashboard"), expected: "motothon/team-dashboard", actual: remainingBefore }));
+  if (!targets.includes("team-dashboard")) {
+    checks.push(check("C09", "skipped", { note: skipNote("team-dashboard", remaining), expected: "motothon/team-dashboard", actual: remaining }));
   } else {
     await runRealTarget("C09", "team-dashboard");
   }
 }
 
-function skipNote(name) {
+function skipNote(name, remaining) {
   if (realMode === "skip") return `${name} は --real skip`;
-  return `${name} は残量 ${remainingBefore} のためスキップ`;
+  return `${name} は残量 ${remaining} のためスキップ`;
 }
 
 async function runRealTarget(id, name) {
@@ -545,12 +544,15 @@ async function runRealTarget(id, name) {
   await settle();
   const perDisplay = net.gets(phaseName);
   const first = await readDom();
-  await advanceBy(3_600_000);
-  await drainTimers();
-  const hour = net.gets(phaseName);
+  const blocked = first.kind === "rate_limit" || first.kind === "unavailable" || first.kind === "not_found";
+  let hour = perDisplay;
+  let interval = (await pending())[0]?.delay ?? null;
+  if (!blocked) {
+    await advanceBy(3_600_000);
+    hour = net.gets(phaseName);
+    interval = (await pending())[0]?.delay ?? null;
+  }
   const model = modelReal(repository);
-  const pendingNow = await pending();
-  const interval = pendingNow[0]?.delay ?? null;
   const mismatches = judgeRows(first.rows, model.expected);
   const ok = first.rowCount === model.rows.length
     && first.rowCount === model.openCount + model.mergedCount
@@ -719,6 +721,13 @@ async function settle() {
     return !document.querySelector("#submit").disabled && kind !== "loading";
   }, { timeout: 30_000 });
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  let last = -1;
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const count = net.gets(net.state.phase);
+    if (count === last) break;
+    last = count;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
   await drainTimers();
 }
 
