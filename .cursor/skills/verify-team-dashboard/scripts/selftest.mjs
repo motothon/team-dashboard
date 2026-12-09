@@ -95,10 +95,13 @@ const overBudget = judgeC13({
   targets: [{ name: "express", perDisplay: 155, remaining: 60 }],
 });
 expect("d13 budget", overBudget.result === "fail");
-const inside = judgeC13({
-  targets: [{ name: "express", perDisplay: 56, remaining: 60 }],
-});
+const expressShape = { name: "express", remaining: 60, openPages: 2, closedPages: 1, openCount: 152 };
+const inside = judgeC13({ targets: [{ ...expressShape, perDisplay: 56 }] });
 expect("d13 inside", inside.result === "pass");
+const reservedZero = judgeC13({ targets: [{ ...expressShape, perDisplay: 58 }] });
+expect("d13 reserved 0", reservedZero.result === "fail");
+const reservedNine = judgeC13({ targets: [{ ...expressShape, perDisplay: 49 }] });
+expect("d13 reserved 9", reservedNine.result === "fail");
 
 const late = judgeC14({
   scenarios: [{ name: "403/60", getsAfter: 3, failureSeen: true, gets: 10, remaining: 60 }],

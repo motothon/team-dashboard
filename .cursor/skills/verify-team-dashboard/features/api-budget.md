@@ -4,8 +4,8 @@
 
 ## Sub-features
 
-- `budget-display` は1回の表示の GET が `max(R, 1)` 以下。R はその段階の開始時の残量。
-- `budget-samples` は qs と team-dashboard と、残量 60 の express モックを記録する。express は一覧の予約を引いた約 56 回。
+- `budget-display` は1回の表示の GET が `max(R, 1)` 以下。R はその段階の開始時の残量。一覧と全レビューがその予算を超える表示は、`R - openPages - 2` の ±1 でもある。
+- `budget-samples` は qs と team-dashboard と、残量 60 の express モックを記録する。express は 2 ページ開いているので `60 - 2 - 2 = 56`。許容は 55 から 57。
 - `budget-hour` は時計を 3600000ms 進めた合計。qs と team-dashboard と express は 60 以下。express が超えたときだけ known_gap。
 - `budget-after-403` は 403 または 429 の応答がブラウザに届いたあとに始まった GET。目標は 0。届く前に送っていた並行リクエストは数えない。403 と 429、残量 60 と 5 を見る。
 
@@ -31,7 +31,8 @@ Preconditions:
 
 ## Gotchas
 
-- 実データの件数は変わる。判定は `GET <= max(R, 1)`。R は最初の 200 の `x-ratelimit-remaining` に 1 を足した値。
-- 残量 60 の express は、開いているページ数 P と閉じた一覧の予約 2 を引いた `60 - P - 2` で止まる。P が 2 のとき 56。
+- 実データの件数は変わる。件数が予算より少なければ `GET <= max(R, 1)` だけ。予算を超える件数は `R - openPages - 2` の ±1。R はモックでは段階の開始残量、実データでは最初の 200 の `x-ratelimit-remaining` に 1 を足した値。
+- 幅を ±1 にする。express の計測は 56 で、同じモックのばらつきは 0。差が 2 の 58 は予約を 0 にしたとき、差が 7 の 49 は予約を 9 にしたときなので、幅を 2 にすると 58 が通る。
+- 残量 60 の express は、開いているページ数 P と閉じた一覧の予約 2 を引いた `60 - P - 2` で止まる。P が 2 のとき 56。合格は 55、56、57。
 - 失敗の応答より前に飛んでいた GET は、応答のあとにもログに残る。C14 はそこを数えない。
 - `--real skip` は実 API を呼ばない。繰り返しの確認はこちらを使う。
