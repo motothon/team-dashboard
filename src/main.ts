@@ -20,7 +20,8 @@ form.addEventListener("submit", (event) => {
 
 async function showRepository(repository: string): Promise<void> {
   submit.disabled = true;
-  renderPullRequestList([], list);
+  // A zero summary is only for a fetch that succeeded with no rows.
+  list.replaceChildren();
   setMessage("読み込み中…", "loading");
   try {
     const pullRequests = await fetchOpenPullRequests(repository);
@@ -28,7 +29,7 @@ async function showRepository(repository: string): Promise<void> {
     if (pullRequests.length === 0) setMessage(EMPTY_PULL_REQUESTS_MESSAGE, "empty");
     else setMessage("", "");
   } catch (error) {
-    renderPullRequestList([], list);
+    list.replaceChildren();
     const kind = error instanceof GitHubRequestError ? error.kind : "unavailable";
     setMessage(githubErrorMessage(error), kind);
   } finally {

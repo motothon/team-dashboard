@@ -43,5 +43,6 @@ npm run typecheck
 
 - `src/types.ts` — `PullRequest`（`number`, `title`, `url`, `author`, `draft`, `state`, `merged`, `createdAt`, `updatedAt`）
 - `src/github.ts` — `fetchOpenPullRequests("owner/repo")` が `PullRequest[]` を返す
-- `src/render.ts` — `renderPullRequestList(pullRequests, container)` が一覧描画の唯一の入口
-- `src/status.ts` — 行に出す状態ラベル（現在は `open` / `draft`）
+- `src/render.ts` — `renderPullRequestList(pullRequests, container)` が一覧描画の唯一の入口。渡された全件の集計を一覧の上に出す
+- `src/summary.ts` — `summarizePullRequests(pullRequests, statusOf, statuses)` が状態別・作成者別の件数を返す
+- `src/status.ts` — 行に出す状態ラベル（現在は `open` / `draft`）。集計の状態キーもこの関数で決める
