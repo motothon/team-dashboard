@@ -18,7 +18,7 @@ npm install
 npm run dev
 ```
 
-表示された URL を開き、`owner/repo` を入力して「表示」を押します。
+表示された URL を開き、`owner/repo` を入力して「表示」を押します。一覧を出したあとは 30 分ごとに再取得します。タブを隠している間は止まり、「今すぐ更新」ですぐ再取得できます。最終更新時刻はブラウザのローカル時刻です。
 
 静的ファイルを出力する場合:
 
@@ -45,3 +45,4 @@ npm run typecheck
 - `src/github.ts` — `fetchOpenPullRequests("owner/repo")` が `PullRequest[]` を返す
 - `src/render.ts` — `renderPullRequestList(pullRequests, container)` が一覧描画の唯一の入口
 - `src/status.ts` — 行に出す状態ラベル（現在は `open` / `draft`）
+- `src/autoRefresh.ts` — 再取得の間隔、タブ非表示の停止、失敗しても直前の一覧を残す判断
