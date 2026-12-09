@@ -1,16 +1,38 @@
+import {
+  ALL_VALUE,
+  authorFilterOptions,
+  authorOptionValue,
+  filterCriteria,
+  filterPullRequests,
+  setSourcePullRequests,
+  sourcePullRequests,
+  statusFilterOptions,
+  type FilterOption,
+} from "./filter.ts";
 import { reviewStatusLabel, reviewStatusOf } from "./reviewStatus.ts";
+import { LIST_STATUSES, listStatus } from "./status.ts";
 import type { PullRequest } from "./types.ts";
 
 /**
- * The only draw entry point. Callers filter or reload, then pass the rows here.
- * Replacing the container contents leaves the rest of the page (filters, clock) alone.
+ * The only draw entry point. Pass the loaded rows; the held filter is applied here,
+ * so a later refresh can call this again without dropping the current criteria.
+ * Replacing the container leaves the filter controls, which sit outside it, in place.
  */
 export function renderPullRequestList(
   pullRequests: readonly PullRequest[],
   container: HTMLElement,
 ): void {
+  if (pullRequests !== sourcePullRequests()) {
+    setSourcePullRequests(pullRequests);
+    syncFilterControls(pullRequests);
+  }
+
+  const visible = filterPullRequests(pullRequests, filterCriteria(), listStatus);
   container.replaceChildren();
-  if (pullRequests.length === 0) return;
+  if (visible.length === 0) {
+    if (pullRequests.length > 0) container.append(noMatch());
+    return;
+  }
 
   const table = document.createElement("table");
   table.className = "pr-list";
@@ -26,7 +48,7 @@ export function renderPullRequestList(
   thead.append(headRow);
 
   const tbody = document.createElement("tbody");
-  for (const pullRequest of pullRequests) tbody.append(renderRow(pullRequest));
+  for (const pullRequest of visible) tbody.append(renderRow(pullRequest));
 
   table.append(thead, tbody);
   container.append(table);
@@ -64,4 +86,41 @@ function renderRow(pullRequest: PullRequest): HTMLTableRowElement {
 
   row.append(titleCell, authorCell, statusCell);
   return row;
+}
+
+const NO_MATCH_MESSAGE = "該当するプルリクエストはありません。";
+
+function noMatch(): HTMLParagraphElement {
+  const paragraph = document.createElement("p");
+  paragraph.className = "pr-filter-empty";
+  paragraph.textContent = NO_MATCH_MESSAGE;
+  return paragraph;
+}
+
+function syncFilterControls(pullRequests: readonly PullRequest[]): void {
+  const criteria = filterCriteria();
+  const status = control("filter-status");
+  const author = control("filter-author");
+  if (status) fillSelect(status, statusFilterOptions(LIST_STATUSES), criteria.status ?? ALL_VALUE);
+  if (author) {
+    const value = criteria.author === null ? ALL_VALUE : authorOptionValue(criteria.author);
+    fillSelect(author, authorFilterOptions(pullRequests, criteria.author), value);
+  }
+}
+
+function control(id: string): HTMLSelectElement | null {
+  const element = document.getElementById(id);
+  return element instanceof HTMLSelectElement ? element : null;
+}
+
+function fillSelect(select: HTMLSelectElement, options: readonly FilterOption[], value: string): void {
+  select.replaceChildren(
+    ...options.map((item) => {
+      const option = document.createElement("option");
+      option.value = item.value;
+      option.textContent = item.label;
+      return option;
+    }),
+  );
+  select.value = value;
 }
