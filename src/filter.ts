@@ -1,9 +1,9 @@
-import { REVIEW_STATUSES, type ReviewStatus } from "./reviewStatus.ts";
+import { isReviewStatus, type ReviewStatus } from "./reviewStatus.ts";
 import type { PullRequest } from "./types.ts";
 
 /**
  * Filter loaded pull requests without calling the API.
- * `statusOf` is the row-to-key function. The screen passes `reviewStatusOf`.
+ * `statusOf` is the row-to-key function. The screen passes `listedStatusOf`.
  * Criteria live here so a redraw keeps them.
  */
 
@@ -107,10 +107,6 @@ export function criteriaFromControls(statusValue: string, authorValue: string): 
     status: isReviewStatus(statusValue) ? statusValue : null,
     author: authorFromControl(authorValue),
   };
-}
-
-function isReviewStatus(value: string): value is ReviewStatus {
-  return (REVIEW_STATUSES as readonly string[]).includes(value);
 }
 
 function authorFromControl(value: string): string | null {

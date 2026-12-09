@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   REVIEW_STATUS_LABELS,
+  REVIEW_STATUSES,
   classifyReviewStatus,
+  listedStatusLabel,
+  listedStatusOf,
   reviewStatusOf,
   type PullRequestReview,
 } from "./reviewStatus.ts";
@@ -120,6 +123,18 @@ describe("reviewStatusOf", () => {
       "approved",
     );
     expect(reviewStatusOf({ merged: true })).toBe("merged");
+  });
+});
+
+describe("listedStatusOf", () => {
+  it("shows a null status as unfetched, a loaded status as is, and classifies a row without one", () => {
+    expect(listedStatusOf({ merged: false, reviews: [], status: null })).toBe("unfetched");
+    expect(listedStatusLabel("unfetched")).toBe("状態未取得");
+    expect(listedStatusOf({ merged: false, reviews: [], status: "approved" })).toBe("approved");
+    expect(
+      listedStatusOf({ merged: false, reviews: [review({ state: "CHANGES_REQUESTED" })] }),
+    ).toBe("changes_requested");
+    expect(REVIEW_STATUSES).not.toContain("unfetched");
   });
 });
 

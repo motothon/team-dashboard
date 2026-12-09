@@ -10,7 +10,12 @@ import {
   statusFilterOptions,
   type FilterOption,
 } from "./filter.ts";
-import { REVIEW_STATUSES, reviewStatusLabel, reviewStatusOf } from "./reviewStatus.ts";
+import {
+  listedStatusLabel,
+  listedStatusOf,
+  REVIEW_STATUSES,
+  reviewStatusLabel,
+} from "./reviewStatus.ts";
 import { summarizePullRequests } from "./summary.ts";
 import type { PullRequest } from "./types.ts";
 
@@ -29,7 +34,7 @@ export function renderPullRequestList(
     syncFilterControls(pullRequests);
   }
 
-  const visible = filterPullRequests(pullRequests, filterCriteria(), reviewStatusOf);
+  const visible = filterPullRequests(pullRequests, filterCriteria(), listedStatusOf);
   container.replaceChildren(renderSummary(pullRequests));
   if (visible.length === 0) {
     if (pullRequests.length > 0) container.append(noMatch());
@@ -57,7 +62,7 @@ export function renderPullRequestList(
 }
 
 function renderSummary(pullRequests: readonly PullRequest[]): HTMLElement {
-  const summary = summarizePullRequests(pullRequests, reviewStatusOf, REVIEW_STATUSES);
+  const summary = summarizePullRequests(pullRequests, listedStatusOf, REVIEW_STATUSES);
   const section = document.createElement("section");
   section.className = "pr-summary";
 
@@ -74,7 +79,7 @@ function renderSummary(pullRequests: readonly PullRequest[]): HTMLElement {
     total,
     renderSummaryGroup(
       "状態",
-      summary.byStatus.map((item) => ({ label: reviewStatusLabel(item.status), count: item.count })),
+      summary.byStatus.map((item) => ({ label: listedStatusLabel(item.status), count: item.count })),
     ),
     renderSummaryGroup(
       "作成者",
@@ -124,7 +129,7 @@ function renderSummaryGroup(
 }
 
 function renderRow(pullRequest: PullRequest): HTMLTableRowElement {
-  const status = reviewStatusOf(pullRequest);
+  const status = listedStatusOf(pullRequest);
   const row = document.createElement("tr");
   row.className = "pr-row";
   row.dataset.number = String(pullRequest.number);
@@ -147,7 +152,7 @@ function renderRow(pullRequest: PullRequest): HTMLTableRowElement {
   const label = document.createElement("span");
   label.className = "pr-status-label";
   label.dataset.status = status;
-  label.textContent = reviewStatusLabel(status);
+  label.textContent = listedStatusLabel(status);
 
   const statusCell = document.createElement("td");
   statusCell.className = "pr-status";

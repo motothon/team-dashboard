@@ -1,13 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GitHubRequestError } from "./github.ts";
 import {
-  AUTOMATIC_REQUEST_BUDGET,
   createAutoRefresh,
   decideRefresh,
-  estimateRequestsPerLoad,
   formatLocalTimestamp,
   REFRESH_INTERVAL_MS,
-  refreshIntervalMs,
+  refreshDelayMs,
   type RefreshOutcome,
 } from "./autoRefresh.ts";
 
@@ -82,29 +80,54 @@ describe("formatLocalTimestamp", () => {
   });
 });
 
-describe("estimateRequestsPerLoad", () => {
-  it("keeps the 30 minute floor when the open list is small", () => {
-    expect(estimateRequestsPerLoad(0)).toBe(1 + 2 + 0);
-    expect(estimateRequestsPerLoad(15)).toBe(1 + 2 + 15);
-    expect(refreshIntervalMs(0)).toBe(REFRESH_INTERVAL_MS);
-    expect(refreshIntervalMs(15)).toBe(REFRESH_INTERVAL_MS);
+describe("refreshDelayMs", () => {
+  it("waits out the reset while statuses are unfetched, and 30 minutes when the load is complete", () => {
+    const now = 1_700_000_000_000;
+    expect(
+      refreshDelayMs({
+        requestCount: 4,
+        hasUnfetched: false,
+        resetAtMs: now + 50 * 60 * 1000,
+        nowMs: now,
+      }),
+    ).toBe(REFRESH_INTERVAL_MS);
+    expect(
+      refreshDelayMs({
+        requestCount: 40,
+        hasUnfetched: true,
+        resetAtMs: now + 50 * 60 * 1000,
+        nowMs: now,
+      }),
+    ).toBe(50 * 60 * 1000);
+    expect(
+      refreshDelayMs({
+        requestCount: 40,
+        hasUnfetched: true,
+        resetAtMs: now + 10 * 60 * 1000,
+        nowMs: now,
+      }),
+    ).toBe(REFRESH_INTERVAL_MS);
   });
 
-  it("stretches the interval from the estimate when the open list is large", () => {
-    const openCount = 50;
-    const estimated = estimateRequestsPerLoad(openCount);
-    expect(estimated).toBe(1 + 2 + openCount);
-    const stretched = (estimated * 60 * 60 * 1000) / AUTOMATIC_REQUEST_BUDGET;
-    expect(stretched).toBeGreaterThan(REFRESH_INTERVAL_MS);
-    expect(refreshIntervalMs(openCount)).toBe(stretched);
+  it("waits 30 minutes without a reset time or after the reset has passed", () => {
+    const now = 1_700_000_000_000;
+    expect(
+      refreshDelayMs({ requestCount: 56, hasUnfetched: true, resetAtMs: null, nowMs: now }),
+    ).toBe(REFRESH_INTERVAL_MS);
+    expect(
+      refreshDelayMs({
+        requestCount: 56,
+        hasUnfetched: true,
+        resetAtMs: now - 5 * 60 * 1000,
+        nowMs: now,
+      }),
+    ).toBe(REFRESH_INTERVAL_MS);
   });
 
-  it("counts a new open-list page at 101 pull requests", () => {
-    expect(estimateRequestsPerLoad(100)).toBe(1 + 2 + 100);
-    expect(estimateRequestsPerLoad(101)).toBe(2 + 2 + 101);
-    expect(refreshIntervalMs(100)).toBe((103 * 60 * 60 * 1000) / AUTOMATIC_REQUEST_BUDGET);
-    expect(refreshIntervalMs(101)).toBe((105 * 60 * 60 * 1000) / AUTOMATIC_REQUEST_BUDGET);
-    expect(refreshIntervalMs(101)).toBeGreaterThan(refreshIntervalMs(100));
+  it("stretches a complete load by the calls it made, 50 per hour", () => {
+    expect(
+      refreshDelayMs({ requestCount: 60, hasUnfetched: false, resetAtMs: null, nowMs: 0 }),
+    ).toBe(72 * 60 * 1000);
   });
 });
 
@@ -235,26 +258,6 @@ describe("createAutoRefresh", () => {
     expect(load).toHaveBeenCalledTimes(1);
 
     await vi.advanceTimersByTimeAsync(599);
-    expect(load).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(load).toHaveBeenCalledTimes(2);
-  });
-
-  it("schedules the next reload at the stretched interval for that open count", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    const openCount = 100;
-    const interval = refreshIntervalMs(openCount);
-    expect(interval).toBeGreaterThan(REFRESH_INTERVAL_MS);
-    const load = vi.fn(async () => ({ outcome: "ok" as const, openCount }));
-    const auto = createAutoRefresh({ load, isHidden: () => false });
-
-    auto.start();
-    await auto.refreshNow();
-    expect(load).toHaveBeenCalledTimes(1);
-
-    await vi.advanceTimersByTimeAsync(REFRESH_INTERVAL_MS);
-    expect(load).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(interval - REFRESH_INTERVAL_MS - 1);
     expect(load).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(load).toHaveBeenCalledTimes(2);
