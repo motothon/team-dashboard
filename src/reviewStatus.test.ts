@@ -69,11 +69,46 @@ describe("classifyReviewStatus", () => {
     ).toBe("approved");
   });
 
-  it("does not keep an earlier approval once that reviewer comments", () => {
+  it("keeps an approval when the same reviewer later leaves only a comment", () => {
     expect(
       classifyReviewStatus({ merged: false }, [
         review({ id: 1, state: "APPROVED", submittedAt: "2026-12-01T00:00:00Z" }),
         review({ id: 2, state: "COMMENTED", submittedAt: "2026-12-02T00:00:00Z" }),
+        review({ id: 3, state: "PENDING", submittedAt: "2026-12-03T00:00:00Z" }),
+      ]),
+    ).toBe("approved");
+  });
+
+  it("keeps changes requested when that reviewer later comments and someone else approved", () => {
+    expect(
+      classifyReviewStatus({ merged: false }, [
+        review({
+          id: 1,
+          reviewer: "ada",
+          state: "CHANGES_REQUESTED",
+          submittedAt: "2026-12-01T00:00:00Z",
+        }),
+        review({
+          id: 2,
+          reviewer: "ada",
+          state: "COMMENTED",
+          submittedAt: "2026-12-03T00:00:00Z",
+        }),
+        review({
+          id: 3,
+          reviewer: "bea",
+          state: "APPROVED",
+          submittedAt: "2026-12-02T00:00:00Z",
+        }),
+      ]),
+    ).toBe("changes_requested");
+  });
+
+  it("marks awaiting review when every reviewer only commented", () => {
+    expect(
+      classifyReviewStatus({ merged: false }, [
+        review({ id: 1, reviewer: "ada", state: "COMMENTED" }),
+        review({ id: 2, reviewer: "bea", state: "COMMENTED", submittedAt: "2026-12-04T00:00:00Z" }),
       ]),
     ).toBe("awaiting_review");
   });

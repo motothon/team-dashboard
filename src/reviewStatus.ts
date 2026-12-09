@@ -4,10 +4,11 @@ import type { PullRequest } from "./types.ts";
  * Four list statuses. #3 (filters) and #5 (counts) should import this type
  * and call `reviewStatusOf` on rows from `loadDashboardPullRequests`.
  *
- * Precedence follows the issue rules, applied to each reviewer's latest review:
- * merged, then any `CHANGES_REQUESTED`, then any `APPROVED`, otherwise waiting.
- * A later review replaces that reviewer's earlier one, including a comment
- * after an approval.
+ * Precedence follows the issue rules, applied to each reviewer's latest decisive
+ * review: merged, then any `CHANGES_REQUESTED`, then any `APPROVED`, otherwise waiting.
+ * Decisive states are `APPROVED`, `CHANGES_REQUESTED`, and `DISMISSED`.
+ * `COMMENTED` and `PENDING` do not change that reviewer's latest decision.
+ * A latest `DISMISSED` counts as neither approval nor changes requested.
  */
 export type ReviewStatus = "awaiting_review" | "changes_requested" | "approved" | "merged";
 
@@ -29,6 +30,8 @@ export function reviewStatusLabel(status: ReviewStatus): string {
   return REVIEW_STATUS_LABELS[status];
 }
 
+const DECISIVE_REVIEW_STATES = new Set(["APPROVED", "CHANGES_REQUESTED", "DISMISSED"]);
+
 export function classifyReviewStatus(
   pullRequest: Pick<PullRequest, "merged">,
   reviews: readonly PullRequestReview[],
@@ -37,7 +40,7 @@ export function classifyReviewStatus(
 
   const latest = new Map<string, PullRequestReview>();
   for (const review of reviews) {
-    if (!review.reviewer) continue;
+    if (!review.reviewer || !DECISIVE_REVIEW_STATES.has(review.state)) continue;
     const current = latest.get(review.reviewer);
     if (!current || compareReviews(review, current) > 0) latest.set(review.reviewer, review);
   }
