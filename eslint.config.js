@@ -1,27 +1,25 @@
 import js from "@eslint/js";
 import eslintComments from "@eslint-community/eslint-plugin-eslint-comments";
+import globals from "globals";
 import tseslint from "typescript-eslint";
 
 const base = tseslint.configs.recommended.find(
   (config) => config.name === "typescript-eslint/base",
 );
+const eslintRecommended = tseslint.configs.recommended.find(
+  (config) => config.name === "typescript-eslint/eslint-recommended",
+);
+const recommended = tseslint.configs.recommended.find(
+  (config) => config.name === "typescript-eslint/recommended",
+);
 
-const rules = {
-  ...js.configs.recommended.rules,
-  ...tseslint.configs.recommended.reduce(
-    (merged, config) => Object.assign(merged, config.rules),
-    {},
-  ),
-  "@eslint-community/eslint-comments/require-description": "error",
-};
-
-const fileSet = {
-  languageOptions: base.languageOptions,
+const comments = {
   plugins: {
-    ...base.plugins,
     "@eslint-community/eslint-comments": eslintComments,
   },
-  rules,
+  rules: {
+    "@eslint-community/eslint-comments/require-description": "error",
+  },
 };
 
 export default [
@@ -34,11 +32,37 @@ export default [
     ],
   },
   {
-    files: ["src/**/*.ts", "vite.config.ts", "eslint.config.js"],
-    ...fileSet,
+    files: ["src/**/*.ts"],
+    languageOptions: base.languageOptions,
+    plugins: {
+      ...base.plugins,
+      ...comments.plugins,
+    },
+    rules: {
+      ...js.configs.recommended.rules,
+      ...eslintRecommended.rules,
+      ...recommended.rules,
+      ...comments.rules,
+    },
   },
   {
-    files: [".cursor/skills/verify-team-dashboard/**/*.mjs"],
-    ...fileSet,
+    files: [
+      "vite.config.ts",
+      "eslint.config.js",
+      ".cursor/skills/verify-team-dashboard/**/*.mjs",
+    ],
+    languageOptions: {
+      ecmaVersion: "latest",
+      sourceType: "module",
+      globals: {
+        ...globals.node,
+        ...globals.browser,
+      },
+    },
+    ...comments,
+    rules: {
+      ...js.configs.recommended.rules,
+      ...comments.rules,
+    },
   },
 ];

@@ -1,5 +1,5 @@
 {
-  "include": ["files", "exports", "dependencies"],
+  "include": ["files", "exports", "types", "dependencies"],
   "workspaces": {
     ".": {
       "entry": ["src/**/*.test.ts", "knip.json"]

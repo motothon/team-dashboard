@@ -14,7 +14,7 @@ import {
 import { classifyReviewStatus, type PullRequestReview, type ReviewStatus } from "./reviewStatus.ts";
 import type { PullRequest } from "./types.ts";
 
-export type DashboardPullRequest = PullRequest & {
+type DashboardPullRequest = PullRequest & {
   reviews: readonly PullRequestReview[];
   /** null is 状態未取得: the reviews were not loaded. */
   status: ReviewStatus | null;
