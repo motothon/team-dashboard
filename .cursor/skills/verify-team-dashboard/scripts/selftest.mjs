@@ -96,12 +96,30 @@ const overBudget = judgeC13({
 });
 expect("d13 budget", overBudget.result === "fail");
 const expressShape = { name: "express", remaining: 60, openPages: 2, closedPages: 1, openCount: 152 };
-const inside = judgeC13({ targets: [{ ...expressShape, perDisplay: 56 }] });
-expect("d13 inside", inside.result === "pass");
-const reservedZero = judgeC13({ targets: [{ ...expressShape, perDisplay: 58 }] });
-expect("d13 reserved 0", reservedZero.result === "fail");
+for (const count of [55, 56, 57]) {
+  const result = judgeC13({ targets: [{ ...expressShape, perDisplay: count }] });
+  expect(`d13 ${count}`, result.result === "pass");
+}
+for (const count of [54, 58]) {
+  const result = judgeC13({ targets: [{ ...expressShape, perDisplay: count }] });
+  expect(`d13 ${count}`, result.result === "fail");
+}
 const reservedNine = judgeC13({ targets: [{ ...expressShape, perDisplay: 49 }] });
 expect("d13 reserved 9", reservedNine.result === "fail");
+const overCeiling = judgeC13({ targets: [{ ...expressShape, perDisplay: 61 }] });
+expect("d13 ceiling", overCeiling.result === "fail");
+const lowRemaining = judgeC13({
+  targets: [{ name: "low", perDisplay: 2, remaining: 3, openPages: 1, closedPages: 1, openCount: 10 }],
+});
+expect("d13 low", lowRemaining.result === "pass");
+const negativeReserve = judgeC13({
+  targets: [{ name: "team-dashboard", perDisplay: 2, remaining: 2, openPages: 1, closedPages: 1, openCount: 8 }],
+});
+expect("d13 negative", negativeReserve.result === "pass");
+const underBudget = judgeC13({
+  targets: [{ name: "qs", perDisplay: 12, remaining: 57, openPages: 1, closedPages: 1, openCount: 10 }],
+});
+expect("d13 under", underBudget.result === "pass");
 
 const late = judgeC14({
   scenarios: [{ name: "403/60", getsAfter: 3, failureSeen: true, gets: 10, remaining: 60 }],

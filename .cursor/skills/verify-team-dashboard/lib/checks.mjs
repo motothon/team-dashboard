@@ -195,8 +195,10 @@ export function judgeC11({ actual, expected, forbidden }) {
 const CLOSED_PAGES_RESERVED = 2;
 const BUDGET_BAND = 1;
 
-export function reservedBudgetGets(remaining, openPages) {
-  return remaining - openPages - CLOSED_PAGES_RESERVED;
+export function reservedBudgetGets(remaining, openPages, closedPages) {
+  const fromReserve = remaining - openPages - CLOSED_PAGES_RESERVED;
+  if (!Number.isInteger(closedPages)) return fromReserve;
+  return Math.max(fromReserve, openPages + closedPages);
 }
 
 export function judgeC13({ targets, maxGetsPerDisplay }) {
@@ -208,7 +210,7 @@ export function judgeC13({ targets, maxGetsPerDisplay }) {
       && Number.isInteger(target.openCount);
     const expected = target.remaining == null || !Number.isInteger(target.openPages)
       ? null
-      : reservedBudgetGets(target.remaining, target.openPages);
+      : reservedBudgetGets(target.remaining, target.openPages, target.closedPages);
     const full = pagesKnown ? target.openPages + target.closedPages + target.openCount : null;
     const capped = expected != null && full != null && full > expected;
     const near = !capped || Math.abs(target.perDisplay - expected) <= BUDGET_BAND;
@@ -227,7 +229,7 @@ export function judgeC13({ targets, maxGetsPerDisplay }) {
   const budgetOk = rows.every((row) => row.within && row.near);
   const capOk = maxGetsPerDisplay == null || rows.every((row) => row.perDisplay <= maxGetsPerDisplay);
   return check("C13", budgetOk && capOk ? "pass" : "fail", {
-    expected: "GET <= max(R, 1)。上限に当たる表示は R - openPages - 2 の ±1",
+    expected: "GET <= max(R, 1)。上限に当たる表示は max(R - openPages - 2, openPages + closedPages) の ±1",
     actual: rows,
     note: maxGetsPerDisplay == null ? "" : `上限 ${maxGetsPerDisplay}`,
   });
