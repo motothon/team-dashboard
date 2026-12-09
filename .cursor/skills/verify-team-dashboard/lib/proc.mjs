@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -43,6 +43,61 @@ function children(pid) {
     }
   }
   return kids;
+}
+
+function listenInodes(port) {
+  const inodes = new Set();
+  for (const file of ["/proc/net/tcp", "/proc/net/tcp6"]) {
+    let text = "";
+    try {
+      text = readFileSync(file, "utf8");
+    } catch {
+      continue;
+    }
+    for (const line of text.trim().split("\n").slice(1)) {
+      const fields = line.trim().split(/\s+/);
+      if (fields.length < 10 || fields[3] !== "0A") continue;
+      const local = fields[1];
+      const hexPort = local.slice(local.lastIndexOf(":") + 1);
+      if (Number.parseInt(hexPort, 16) !== port) continue;
+      inodes.add(fields[9]);
+    }
+  }
+  return inodes;
+}
+
+function treePids(pid, seen = new Set()) {
+  const id = String(pid);
+  if (seen.has(id)) return [];
+  seen.add(id);
+  const ids = [id];
+  for (const child of children(id)) ids.push(...treePids(child, seen));
+  return ids;
+}
+
+export function isListening(pid, port) {
+  const target = Number(port);
+  if (!Number.isInteger(target) || target <= 0) return false;
+  const inodes = listenInodes(target);
+  if (inodes.size === 0) return false;
+  for (const id of treePids(pid)) {
+    let fds = [];
+    try {
+      fds = readdirSync(`/proc/${id}/fd`);
+    } catch {
+      continue;
+    }
+    for (const fd of fds) {
+      try {
+        const link = readlinkSync(`/proc/${id}/fd/${fd}`);
+        const match = /^socket:\[(\d+)\]$/.exec(link);
+        if (match && inodes.has(match[1])) return true;
+      } catch {
+        // The fd can close while we read it.
+      }
+    }
+  }
+  return false;
 }
 
 export function isLive(pid) {
@@ -132,4 +187,5 @@ if (isMain) {
   else if (command === "kill-tree") killTree(process.argv[3]);
   else if (command === "teardown") teardown(process.argv[3]);
   else if (command === "alive") process.exit(isLive(process.argv[3]) ? 0 : 1);
+  else if (command === "listening") process.exit(isListening(process.argv[3], process.argv[4]) ? 0 : 1);
 }

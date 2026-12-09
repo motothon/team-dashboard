@@ -18,7 +18,7 @@ npm ci
 ./scripts/run.sh --suite all
 ```
 
-`run.sh` が build のあと `node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --strictPort` を起動する。ポートは 4813 から空いているものを使う。起動前にそのポートへ bind できることを確かめる。使用中なら終了コードは 0 以外で、ポート番号は出さず、pid ファイルも残さない。準備完了の確認は最大 15 秒で、`curl --max-time` を使う。HTTP 200 のあとも、起動した PID が `/proc` 上で zombie でないときだけ成功する。`verification-artifacts/.run/server.pid` には、この実行が起動したプロセスの PID を書く。
+`run.sh` が `node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --strictPort` を起動する。ポートは 5613 から空いているものを使う。`launch.sh` は開始から 15 秒以内に戻る。この 15 秒は build を含む。build のあと、vite を起動する直前に、そのポートへ bind できることを確かめる。使用中なら終了コードは 0 以外で、標準出力には出さない。標準エラーには `port N is in use` と出ることがある。pid ファイルも残さない。curl には残り時間を `--max-time` で渡す。成功は、起動した vite かその子が、そのポートの LISTEN ソケットを `/proc/net/tcp` と `/proc/<pid>/fd` の inode で持っているときだけ。`verification-artifacts/.run/server.pid` には、この実行が起動したプロセスの PID を書く。
 
 準備ができた画面には `#repository` と `#submit` がある。`owner/repo` を入れて「表示」を押すと一覧が出る。
 

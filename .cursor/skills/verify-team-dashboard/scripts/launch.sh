@@ -40,7 +40,7 @@ trap stop_started EXIT
 if [[ -z "$port" ]]; then
   port="$(node --input-type=module -e '
     import net from "node:net";
-    const start = 4813;
+    const start = 5613;
     const tryPort = (candidate) => {
       const server = net.createServer();
       server.once("error", () => tryPort(candidate + 1));
@@ -50,6 +50,22 @@ if [[ -z "$port" ]]; then
     };
     tryPort(start);
   ')"
+fi
+
+start_ms=$(date +%s%3N)
+limit_ms=15000
+ms_left() { echo $((limit_ms - ($(date +%s%3N) - start_ms))); }
+
+if [[ -n "${VERIFY_LAUNCH_DURING_BUILD:-}" ]]; then
+  bash -c "$VERIFY_LAUNCH_DURING_BUILD"
+fi
+
+cd "$root"
+npm run build >"$run_dir/build.log" 2>&1
+
+if (( $(ms_left) <= 0 )); then
+  echo "launch exceeded 15s" >&2
+  exit 1
 fi
 
 if ! node --input-type=module -e '
@@ -63,30 +79,32 @@ if ! node --input-type=module -e '
   exit 1
 fi
 
-cd "$root"
-npm run build >"$run_dir/build.log" 2>&1
+if [[ -n "${VERIFY_LAUNCH_BEFORE_BIND:-}" ]]; then
+  bash -c "$VERIFY_LAUNCH_BEFORE_BIND"
+fi
 
 node "$root/node_modules/vite/bin/vite.js" preview --port "$port" --strictPort --host 127.0.0.1 >"$run_dir/preview.log" 2>&1 &
 started_pid=$!
 node "$skill_dir/lib/proc.mjs" write-identity "$run_dir" "$started_pid"
 wrote_identity=1
 
-deadline=$((SECONDS + 15))
 ready=0
-while (( SECONDS < deadline )); do
-  if ! node "$skill_dir/lib/proc.mjs" alive "$started_pid"; then
-    echo "preview exited" >&2
-    exit 1
-  fi
-  remaining=$((deadline - SECONDS))
-  if (( remaining < 1 )); then
+while (( $(ms_left) > 0 )); do
+  left=$(ms_left)
+  if (( left < 300 )); then
     break
   fi
-  if curl -sf --max-time "$remaining" -o /dev/null "http://127.0.0.1:${port}/"; then
-    if node "$skill_dir/lib/proc.mjs" alive "$started_pid"; then
+  budget=$((left - 200))
+  max_time="$((budget / 1000)).$(printf '%03d' $((budget % 1000)))"
+  if curl -sf --max-time "$max_time" -o /dev/null "http://127.0.0.1:${port}/"; then
+    if node "$skill_dir/lib/proc.mjs" listening "$started_pid" "$port"; then
       ready=1
       break
     fi
+    echo "started process is not listening on port $port" >&2
+    exit 1
+  fi
+  if ! node "$skill_dir/lib/proc.mjs" alive "$started_pid"; then
     echo "preview exited" >&2
     exit 1
   fi

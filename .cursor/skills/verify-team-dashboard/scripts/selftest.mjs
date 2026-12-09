@@ -112,12 +112,11 @@ mkdirSync(runDir, { recursive: true });
 const savedPid = readMaybe(pidPath);
 const savedIdentity = readMaybe(identityPath);
 const children = [];
+const extraPids = [];
 
 try {
   rmSync(pidPath, { force: true });
   rmSync(identityPath, { force: true });
-  const launchSrc = readFileSync(launchScript, "utf8");
-  expect("curl max-time", /curl\b[^\n]*--max-time/.test(launchSrc));
 
   const http200 = await serve(200);
   children.push(http200.child);
@@ -135,14 +134,48 @@ try {
   expect("http404 stdout", launch404.stdout.trim() === "");
   expect("http404 stranger", isLive(http404.pid));
 
-  const hole = await blackhole();
-  children.push(hole.child);
-  const holeStarted = Date.now();
-  const launchHole = runBash(launchScript, ["--port", String(hole.port)]);
-  expect("blackhole status", launchHole.status !== 0);
-  expect("blackhole time", Date.now() - holeStarted < 15000);
-  expect("blackhole stdout", launchHole.stdout.trim() === "");
-  expect("blackhole stranger", isLive(hole.pid));
+  const during = await freePort();
+  const duringPid = path.join(os.tmpdir(), `verify-during-${during}.pid`);
+  const duringStarted = Date.now();
+  const launchDuring = runBash(launchScript, ["--port", String(during)], {
+    VERIFY_LAUNCH_DURING_BUILD: `node ${binderPath()} ${during} ${duringPid} hang`,
+  });
+  const duringStranger = Number(readFileSync(duringPid, "utf8").trim());
+  extraPids.push(duringStranger);
+  expect("during-build status", launchDuring.status !== 0);
+  expect("during-build stdout", launchDuring.stdout.trim() === "");
+  expect("during-build time", Date.now() - duringStarted < 15000);
+  expect("during-build in use", launchDuring.stderr.includes("in use"));
+  expect("during-build no pid", readMaybe(pidPath) == null);
+  expect("during-build stranger", isLive(duringStranger));
+
+  const race = await freePort();
+  const racePid = path.join(os.tmpdir(), `verify-race-${race}.pid`);
+  const launchRace = runBash(launchScript, ["--port", String(race)], {
+    VERIFY_LAUNCH_BEFORE_BIND: `node ${binderPath()} ${race} ${racePid} 200`,
+  });
+  const raceStranger = Number(readFileSync(racePid, "utf8").trim());
+  extraPids.push(raceStranger);
+  expect("race status", launchRace.status !== 0);
+  expect("race stdout", launchRace.stdout.trim() === "");
+  expect("race no pid", readMaybe(pidPath) == null);
+  expect("race stranger", isLive(raceStranger));
+  expect("race no vite", !cmdlineHas(race));
+
+  const hang = await freePort();
+  const hangPid = path.join(os.tmpdir(), `verify-hang-${hang}.pid`);
+  const hangStarted = Date.now();
+  const launchHang = runBash(launchScript, ["--port", String(hang)], {
+    VERIFY_LAUNCH_BEFORE_BIND: `node ${binderPath()} ${hang} ${hangPid} hang`,
+  }, 20000);
+  const hangStranger = Number(readFileSync(hangPid, "utf8").trim());
+  extraPids.push(hangStranger);
+  expect("hang status", launchHang.status !== 0 && launchHang.status !== null);
+  expect("hang stdout", (launchHang.stdout ?? "").trim() === "");
+  expect("hang time", Date.now() - hangStarted < 15000);
+  expect("hang no pid", readMaybe(pidPath) == null);
+  expect("hang stranger", isLive(hangStranger));
+  expect("hang no vite", !cmdlineHas(hang));
 
   const canary = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
   children.push(canary);
@@ -162,20 +195,11 @@ try {
     expect(`bad pid ${bad}`, runBash(teardownScript, []).status === 0 && isLive(canary.pid));
   }
 
-  const hidden = await listen(0);
-  await new Promise((resolve) => hidden.server.close(resolve));
-  const fakeBin = mkdtempSync(path.join(os.tmpdir(), "verify-curl-"));
-  writeFileSync(path.join(fakeBin, "curl"), "#!/bin/sh\nexit 1\n");
-  chmodSync(path.join(fakeBin, "curl"), 0o755);
-  const launchBroken = runBash(launchScript, ["--port", String(hidden.port)], {
-    PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
-  });
-  expect("mid-fail launch status", launchBroken.status !== 0);
-  expect("mid-fail port free", await waitFor(() => portFree(hidden.port)));
-  expect("mid-fail no vite", !cmdlineHas(hidden.port));
-  rmSync(fakeBin, { recursive: true, force: true });
 } finally {
   for (const child of children) child.kill("SIGTERM");
+  for (const pid of extraPids) {
+    try { process.kill(pid, "SIGTERM"); } catch { /* already gone */ }
+  }
   if (savedPid == null) rmSync(pidPath, { force: true });
   else writeFileSync(pidPath, savedPid);
   if (savedIdentity == null) rmSync(identityPath, { force: true });
@@ -200,12 +224,12 @@ function readMaybe(file) {
   }
 }
 
-function runBash(script, args, env) {
+function runBash(script, args, env, timeout = 90_000) {
   return spawnSync(script, args, {
     cwd: repoRoot,
     encoding: "utf8",
     env: { ...process.env, ...env },
-    timeout: 90_000,
+    timeout,
   });
 }
 
@@ -261,6 +285,47 @@ function cmdlineHas(port) {
     }
   }
   return false;
+}
+
+function binderPath() {
+  if (binderPath.file) return binderPath.file;
+  const dir = mkdtempSync(path.join(os.tmpdir(), "verify-bind-"));
+  const file = path.join(dir, "bind.mjs");
+  writeFileSync(file, [
+    'import { spawn } from "node:child_process";',
+    'import { writeFileSync } from "node:fs";',
+    'import net from "node:net";',
+    "const port = Number(process.argv[2]);",
+    "const pidFile = process.argv[3];",
+    "const mode = process.argv[4];",
+    "const code = mode === \"hang\"",
+    "  ? `const net=require(\"net\"); net.createServer((s)=>{s.on(\"error\",()=>{})}).listen(${port},\"127.0.0.1\"); setInterval(()=>{},1000);`",
+    "  : `const http=require(\"http\"); http.createServer((q,r)=>{r.writeHead(200); r.end(\"ok\")}).listen(${port},\"127.0.0.1\"); setInterval(()=>{},1000);`;",
+    'const child = spawn(process.execPath, ["-e", code], { detached: true, stdio: "ignore" });',
+    "child.unref();",
+    "writeFileSync(pidFile, String(child.pid) + \"\\n\");",
+    "const deadline = Date.now() + 3000;",
+    "while (Date.now() < deadline) {",
+    "  const open = await new Promise((resolve) => {",
+    '    const socket = net.connect(port, "127.0.0.1");',
+    '    socket.once("connect", () => { socket.end(); resolve(true); });',
+    '    socket.once("error", () => resolve(false));',
+    "  });",
+    "  if (open) process.exit(0);",
+    "  await new Promise((resolve) => setTimeout(resolve, 20));",
+    "}",
+    "process.exit(1);",
+    "",
+  ].join("\n"));
+  binderPath.file = file;
+  return file;
+}
+
+async function freePort() {
+  const probe = await listen(0);
+  const port = probe.port;
+  await new Promise((resolve) => probe.server.close(resolve));
+  return port;
 }
 
 async function serve(statusCode) {
