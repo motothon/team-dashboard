@@ -313,6 +313,90 @@ describe("the dashboard within the rate limit", () => {
     expect(required<HTMLParagraphElement>("#rate-limit").textContent).toBe(rateLine(0));
   });
 
+  it("shows the open pulls 状態未取得 with the list rate-limit error when no call is left for the closed list", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    document.body.innerHTML = PAGE;
+    let forbidden = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = urlOf(input);
+      if (url.includes("state=open")) return json(openPulls.slice(0, 4), 200, rateHeaders(0));
+      forbidden += 1;
+      return json({ message: "API rate limit exceeded" }, 403, rateHeaders(0));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await import("./main.ts");
+    required<HTMLInputElement>("#repository").value = "ljharb/qs";
+    required<HTMLFormElement>("#repo-form").dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+    await until(() => !refreshButton().disabled);
+
+    expect(rowLabelsByNumber()).toEqual({
+      1: "状態未取得",
+      2: "状態未取得",
+      3: "状態未取得",
+      4: "状態未取得",
+    });
+    expect(messageText()).toBe(
+      "GitHub API のレート制限に達しました。しばらく時間をおいてから再度お試しください。",
+    );
+    expect(required<HTMLParagraphElement>("#message").dataset.kind).toBe("rate_limit");
+    expect(required<HTMLParagraphElement>("#rate-limit").textContent).toBe(rateLine(0));
+    expect(summaryStatusLabels()).toEqual(["レビュー待ち", "要修正", "合格", "マージ済み", "状態未取得"]);
+    expect(summaryStatusCounts()).toEqual(["未取得", "未取得", "未取得", "未取得", "4件"]);
+    expect(summaryTotal()).toBe("合計 4件");
+    const urls = fetchMock.mock.calls.map((call) => urlOf(call[0]));
+    expect(urls.filter((url) => url.includes("state=closed") || url.includes("/reviews"))).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(forbidden).toBe(0);
+
+    choose(required<HTMLSelectElement>("#filter-status"), "マージ済み");
+    expect(document.querySelector(".pr-filter-empty")?.textContent).toBe("マージ済みは未取得です。");
+    expect(summaryStatusCounts()).toEqual(["未取得", "未取得", "未取得", "未取得", "4件"]);
+  });
+
+  it("keeps the shown list, including merged rows, when a refresh has nothing left for the closed list", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    document.body.innerHTML = PAGE;
+    const open = openPulls.slice(0, 4);
+    const merged = mergedPulls.slice(0, 5);
+    let refresh = false;
+    let forbidden = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = urlOf(input);
+      if (!refresh && url.includes("state=open")) return json(open, 200, rateHeaders(1));
+      if (!refresh && url.includes("state=closed")) return json(merged, 200, rateHeaders(0));
+      if (url.includes("state=open")) return json(open, 200, rateHeaders(0));
+      forbidden += 1;
+      return json({ message: "API rate limit exceeded" }, 403, rateHeaders(0));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await import("./main.ts");
+    await show("ljharb/qs");
+    expect(rowLabels().filter((label) => label === "マージ済み")).toHaveLength(5);
+    expect(rowLabels().filter((label) => label === "状態未取得")).toHaveLength(4);
+    expect(localStorage.getItem("team-dashboard:review-status:ljharb/qs")).toBe("{}");
+    const rowsBefore = rowLabels();
+    const callsBefore = fetchMock.mock.calls.length;
+
+    refresh = true;
+    refreshButton().click();
+    await until(() => messageText().includes("レート制限") && !refreshButton().disabled);
+
+    expect(rowLabels()).toEqual(rowsBefore);
+    expect(summaryTotal()).toBe("合計 9件");
+    expect(summaryStatusCounts()[summaryStatusLabels().indexOf("マージ済み")]).toBe("5件");
+    expect(messageText()).toBe(
+      "GitHub API のレート制限に達しました。しばらく時間をおいてから再度お試しください。",
+    );
+    expect(required<HTMLParagraphElement>("#message").dataset.kind).toBe("rate_limit");
+    expect(required<HTMLParagraphElement>("#rate-limit").textContent).toBe(rateLine(0));
+    expect(fetchMock.mock.calls.length - callsBefore).toBe(1);
+    expect(forbidden).toBe(0);
+  });
+
   it("keeps the rows and shows the failed response's rate limit, then clears it for another repository", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     document.body.innerHTML = PAGE;

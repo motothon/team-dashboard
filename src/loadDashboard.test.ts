@@ -403,6 +403,34 @@ describe("loadDashboardPullRequests within the rate limit", () => {
   });
 
   it.each([
+    [3, 1],
+    [150, 2],
+  ])(
+    "returns %i open pulls 状態未取得 without the closed list when %i open pages leave no calls",
+    async (openCount, pages) => {
+      const open = Array.from({ length: openCount }, (_, index) => pull({ number: index + 1 }));
+      const nextHeaders = rateCounter(pages);
+      const fetchMock = stubFetch((url) => {
+        if (url.includes("state=open")) return listPage(open, url, nextHeaders());
+        return json({ message: "API rate limit exceeded" }, 403, rateCounter(0)());
+      });
+
+      const load = await loadDashboardPullRequests("expressjs/express");
+
+      expect(load.closedList).toBe("unfetched");
+      expect(statuses(load)).toEqual(
+        Array.from({ length: openCount }, (_, index) => [index + 1, "unfetched"]),
+      );
+      expect(load.requestCount).toBe(pages);
+      expect(load.rateLimit).toEqual({ limit: 60, remaining: 0, resetAtMs: RESET_SECONDS * 1000 });
+      expect(load.hitRateLimit).toBe(false);
+      const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+      expect(urls.filter((url) => url.includes("state=closed") || url.includes("/reviews"))).toEqual([]);
+      expect(fetchMock).toHaveBeenCalledTimes(pages);
+    },
+  );
+
+  it.each([
     ["open", 1],
     ["closed", 2],
   ])("rejects a rate limit on the %s list before any review call", async (list, calls) => {
@@ -474,6 +502,18 @@ describe("load stays inside the remaining count from the first response", () => 
     return outcome;
   }
 
+  type Outcome = Awaited<ReturnType<typeof loadWithRemaining>>;
+
+  function expectOpenRowsUnfetched(outcome: Outcome, openCount: number): void {
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.load.closedList).toBe("unfetched");
+    expect(outcome.load.hitRateLimit).toBe(false);
+    expect(statuses(outcome.load)).toEqual(
+      Array.from({ length: openCount }, (_, index) => [index + 1, "unfetched"]),
+    );
+  }
+
   it.each([0, 1, 2, 3, 4, 5, 60])(
     "express with %i calls left makes no 403 after the remaining count is known",
     async (start) => {
@@ -481,6 +521,8 @@ describe("load stays inside the remaining count from the first response", () => 
       if (start >= 3) {
         expect(outcome.ok).toBe(true);
         if (outcome.ok) expect(outcome.load.hitRateLimit).toBe(false);
+      } else if (start === 2) {
+        expectOpenRowsUnfetched(outcome, 150);
       } else {
         expect(outcome.ok).toBe(false);
         if (!outcome.ok) {
@@ -502,6 +544,8 @@ describe("load stays inside the remaining count from the first response", () => 
         if (outcome.ok && start === 60) {
           expect(outcome.load.pullRequests.filter((row) => row.status !== null).length).toBeGreaterThan(10);
         }
+      } else if (start === 1) {
+        expectOpenRowsUnfetched(outcome, 10);
       } else {
         expect(outcome.ok).toBe(false);
         if (!outcome.ok) expect(outcome.error).toMatchObject({ kind: "rate_limit" });
@@ -586,6 +630,47 @@ describe("loadDashboardPullRequests review cache", () => {
     fetchMock.mockClear();
     await loadDashboardPullRequests("octocat/Other");
     expect(reviewedNumbers(fetchMock)).toEqual([1]);
+  });
+
+  it("rejects a rate limit before the closed list when a review status is stored", async () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ 1: { updatedAt: "2026-12-02T00:00:00Z", status: "approved" } }),
+    );
+    const fetchMock = stubFetch((url) => {
+      if (url.includes("state=open")) {
+        return json([pull({ number: 1 }), pull({ number: 2 })], 200, rateCounter(1)());
+      }
+      return json({ message: "API rate limit exceeded" }, 403, rateCounter(0)());
+    });
+
+    const error = await loadDashboardPullRequests("octocat/Hello-World").catch(
+      (caught: unknown) => caught,
+    );
+
+    expect(error).toBeInstanceOf(GitHubRequestError);
+    expect(error).toMatchObject({ kind: "rate_limit" });
+    const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+    expect(urls.filter((url) => url.includes("state=closed"))).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects before the closed list on a refresh even when the saved map is empty", async () => {
+    const fetchMock = stubFetch((url) => {
+      if (url.includes("state=open")) {
+        return json([pull({ number: 1 }), pull({ number: 2 })], 200, rateCounter(1)());
+      }
+      return json({ message: "API rate limit exceeded" }, 403, rateCounter(0)());
+    });
+
+    const error = await loadDashboardPullRequests("octocat/Hello-World", {
+      hasDisplayedList: true,
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(GitHubRequestError);
+    expect(error).toMatchObject({ kind: "rate_limit" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("state=open");
   });
 
   it("refetches stored entries it cannot use", async () => {
