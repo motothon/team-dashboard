@@ -2,7 +2,7 @@ import type { PullRequest } from "./types.ts";
 
 /**
  * Four list statuses. #3 (filters) and #5 (counts) should import this type
- * and call `reviewStatusOf` on rows from `loadDashboardPullRequests`.
+ * and call `listedStatusOf` on rows from `loadDashboardPullRequests`.
  *
  * Precedence follows the issue rules, applied to each reviewer's latest decisive
  * review: merged, then any `CHANGES_REQUESTED`, then any `APPROVED`, otherwise waiting.
@@ -66,6 +66,27 @@ export function reviewStatusOf(
   pullRequest: Pick<PullRequest, "merged"> & { reviews?: readonly PullRequestReview[] },
 ): ReviewStatus {
   return classifyReviewStatus(pullRequest, pullRequest.reviews ?? []);
+}
+
+/** What the screen shows. `"unfetched"` (状態未取得) is not a `ReviewStatus`, so no menu offers it. */
+export type ListedStatus = ReviewStatus | "unfetched";
+
+export const UNFETCHED_STATUS_LABEL = "状態未取得";
+
+/** `status: null` means the loader did not get the reviews. A row without `status` is classified from `reviews`. */
+export function listedStatusOf(
+  pullRequest: Pick<PullRequest, "merged"> & {
+    reviews?: readonly PullRequestReview[];
+    status?: ReviewStatus | null;
+  },
+): ListedStatus {
+  if (pullRequest.status === null) return "unfetched";
+  if (pullRequest.status !== undefined) return pullRequest.status;
+  return reviewStatusOf(pullRequest);
+}
+
+export function listedStatusLabel(status: ListedStatus): string {
+  return status === "unfetched" ? UNFETCHED_STATUS_LABEL : reviewStatusLabel(status);
 }
 
 function compareReviews(a: PullRequestReview, b: PullRequestReview): number {

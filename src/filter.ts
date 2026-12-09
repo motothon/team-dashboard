@@ -3,7 +3,7 @@ import type { PullRequest } from "./types.ts";
 
 /**
  * Filter loaded pull requests without calling the API.
- * `statusOf` is the row-to-key function. The screen passes `reviewStatusOf`.
+ * `statusOf` is the row-to-key function. The screen passes `listedStatusOf`.
  * Criteria live here so a redraw keeps them.
  */
 

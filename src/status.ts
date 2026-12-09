@@ -2,7 +2,7 @@ import type { PullRequest } from "./types.ts";
 
 /**
  * Legacy open/draft label. Unused on screen.
- * The screen uses `reviewStatusOf` and `REVIEW_STATUSES` from reviewStatus.ts.
+ * The screen uses `listedStatusOf` and `REVIEW_STATUSES` from reviewStatus.ts.
  * Kept as an example status function for the existing tests.
  */
 export type ListStatus = "open" | "draft";
