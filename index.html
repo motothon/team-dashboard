@@ -25,7 +25,21 @@
       />
       <button id="submit" type="submit">表示</button>
     </form>
+    <div class="refresh-bar">
+      <p id="updated-at" class="updated-at"></p>
+      <button id="refresh-now" type="button" disabled>今すぐ更新</button>
+    </div>
     <p id="message" class="message" role="status"></p>
+    <div id="filters" class="filters" hidden>
+      <div class="filter-field">
+        <label for="filter-status">状態</label>
+        <select id="filter-status"></select>
+      </div>
+      <div class="filter-field">
+        <label for="filter-author">作成者</label>
+        <select id="filter-author"></select>
+      </div>
+    </div>
     <div id="pr-list"></div>
   </body>
 </html>
