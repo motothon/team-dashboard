@@ -1,4 +1,10 @@
 import {
+  createAutoRefresh,
+  decideRefresh,
+  formatLocalTimestamp,
+  type RefreshLoadResult,
+} from "./autoRefresh.ts";
+import {
   criteriaFromControls,
   resetFilterCriteria,
   setFilterCriteria,
@@ -19,10 +25,30 @@ const submit = required<HTMLButtonElement>("#submit");
 const filters = required<HTMLDivElement>("#filters");
 const statusSelect = required<HTMLSelectElement>("#filter-status");
 const authorSelect = required<HTMLSelectElement>("#filter-author");
+const refreshNowButton = required<HTMLButtonElement>("#refresh-now");
+const updatedAt = required<HTMLParagraphElement>("#updated-at");
+
+let requested = "";
+let pending = 0;
+let requestSerial = 0;
+let shown: { repository: string; items: readonly PullRequest[] } | null = null;
+
+const refresh = createAutoRefresh({
+  load: loadRepository,
+  isHidden: () => document.visibilityState === "hidden",
+  onVisibilityChange(listener) {
+    document.addEventListener("visibilitychange", listener);
+    return () => document.removeEventListener("visibilitychange", listener);
+  },
+});
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   void showRepository(input.value);
+});
+
+refreshNowButton.addEventListener("click", () => {
+  void refresh.refreshNow();
 });
 
 statusSelect.addEventListener("change", onFilterChange);
@@ -34,23 +60,57 @@ function onFilterChange(): void {
 }
 
 async function showRepository(repository: string): Promise<void> {
-  submit.disabled = true;
+  requested = repository.trim();
   resetFilterCriteria();
-  filters.hidden = true;
-  // A zero summary is only for a fetch that succeeded with no rows.
-  clearList();
-  setMessage("読み込み中…", "loading");
+  refresh.stop();
+  refresh.start();
+  await refresh.refreshNow();
+}
+
+async function loadRepository(): Promise<RefreshLoadResult> {
+  const repository = requested;
+  const serial = ++requestSerial;
+  setBusy(true);
   try {
+    if (shown?.repository !== repository) {
+      shown = null;
+      filters.hidden = true;
+      clearList();
+      setUpdatedAt(null);
+      setMessage("読み込み中…", "loading");
+    }
+
     const pullRequests = await loadDashboardPullRequests(repository);
-    showLoaded(pullRequests);
+    if (serial !== requestSerial) return "ok";
+    const decision = decideRefresh({
+      previous: shown,
+      repository,
+      result: { ok: true, items: pullRequests },
+    });
+    if (decision.replaceList) paintPullRequests(decision.items);
+    shown = { repository, items: pullRequests };
     filters.hidden = false;
+    if (decision.updateTimestamp) setUpdatedAt(new Date());
+    if (pullRequests.length === 0) setMessage(EMPTY_PULL_REQUESTS_MESSAGE, "empty");
+    else setMessage("", "");
+    return { outcome: decision.outcome, openCount: pullRequests.length };
   } catch (error) {
-    filters.hidden = true;
-    clearList();
+    if (serial !== requestSerial) return "ok";
+    const decision = decideRefresh({
+      previous: shown,
+      repository,
+      result: { ok: false, error },
+    });
+    if (decision.replaceList) {
+      clearList();
+      shown = null;
+      filters.hidden = true;
+    }
     const kind = error instanceof GitHubRequestError ? error.kind : "unavailable";
     setMessage(githubErrorMessage(error), kind);
+    return decision.outcome;
   } finally {
-    submit.disabled = false;
+    setBusy(false);
   }
 }
 
@@ -60,10 +120,26 @@ function showLoaded(pullRequests: readonly PullRequest[]): void {
   else setMessage("", "");
 }
 
+/** The only caller of the list entry point. Nodes outside `#pr-list` stay put. */
+function paintPullRequests(items: readonly PullRequest[]): void {
+  showLoaded(items);
+}
+
 /** Drop the list without painting a zero summary. */
 function clearList(): void {
   setSourcePullRequests([]);
   list.replaceChildren();
+}
+
+function setUpdatedAt(date: Date | null): void {
+  updatedAt.textContent = date ? `最終更新: ${formatLocalTimestamp(date)}` : "";
+}
+
+function setBusy(busy: boolean): void {
+  pending = busy ? pending + 1 : Math.max(0, pending - 1);
+  const disabled = pending > 0;
+  submit.disabled = disabled;
+  refreshNowButton.disabled = disabled || requested.length === 0;
 }
 
 function setMessage(text: string, kind: string): void {

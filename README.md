@@ -18,7 +18,9 @@ npm install
 npm run dev
 ```
 
-表示された URL を開き、`owner/repo` を入力して「表示」を押します。
+表示された URL を開き、`owner/repo` を入力して「表示」を押します。一覧を出したあとは、開いているプルリクエストの件数から決めた間隔で再取得します。件数が少ないときは 30 分、多いときはそれより長くなります。タブを隠している間は止まり、「今すぐ更新」ですぐ再取得できます。最終更新時刻はブラウザのローカル時刻です。
+
+トークンなしの GitHub API は 1 時間に 60 リクエストです。自動更新の間隔はこの上限に収まるよう延ばします。ただし、1 回の表示だけで 60 回を超えるリポジトリでは上限を超えうる。手動更新を連打した場合も超えうる。
 
 静的ファイルを出力する場合:
 
@@ -49,3 +51,4 @@ npm run typecheck
 - `src/summary.ts` — `summarizePullRequests(pullRequests, statusOf, statuses)` が状態別・作成者別の件数を返す
 - `src/render.ts` — `renderPullRequestList(pullRequests, container)` が一覧描画の唯一の入口。渡された全件の集計を一覧の上に出し、表は絞り込んだ行だけを描く
 - `src/status.ts` — `listStatus`（`open` / `draft`）。絞り込みと集計はまだこの関数を使う。行の色と文字は `reviewStatusOf`
+- `src/autoRefresh.ts` — 再取得の間隔、タブ非表示の停止、失敗しても直前の一覧を残す判断。見積もりは `estimateRequestsPerLoad`
