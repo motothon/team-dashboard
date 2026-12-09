@@ -9,7 +9,7 @@ import type { PullRequest } from "./types.ts";
  */
 
 /** Shown wherever a pull request has no login. */
-export const UNKNOWN_AUTHOR_LABEL = "（作成者不明）";
+const UNKNOWN_AUTHOR_LABEL = "（作成者不明）";
 
 export function authorLabel(author: string): string {
   return author.length === 0 ? UNKNOWN_AUTHOR_LABEL : author;

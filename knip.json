@@ -1,0 +1,11 @@
+{
+  "include": ["files", "exports", "dependencies"],
+  "workspaces": {
+    ".": {
+      "entry": ["src/**/*.test.ts", "knip.json"]
+    },
+    ".cursor/skills/verify-team-dashboard": {
+      "entry": ["scripts/*.mjs"]
+    }
+  }
+}

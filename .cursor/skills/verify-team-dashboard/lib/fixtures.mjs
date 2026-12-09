@@ -206,7 +206,7 @@ function pack(openRows, closedRows, mergedLimit) {
   };
 }
 
-export function apiPull(item) {
+function apiPull(item) {
   return {
     number: item.number,
     title: item.title,
@@ -221,7 +221,7 @@ export function apiPull(item) {
   };
 }
 
-export function apiReview(review) {
+function apiReview(review) {
   return {
     id: review.id,
     user: { login: review.reviewer },

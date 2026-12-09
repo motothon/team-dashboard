@@ -8,7 +8,7 @@ export const REFRESH_INTERVAL_MS = 30 * 60 * 1000;
  * The unauthenticated cap is 60; the other 10 are left for a manual refresh.
  * The first display and manual refreshes are not subtracted here.
  */
-export const AUTOMATIC_REQUEST_BUDGET = 50;
+const AUTOMATIC_REQUEST_BUDGET = 50;
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -16,7 +16,7 @@ const HOUR_MS = 60 * 60 * 1000;
  * The unauthenticated primary limit window is one hour. After a rate-limit
  * response, wait that long before the next automatic attempt.
  */
-export const RATE_LIMIT_WAIT_MS = 60 * 60 * 1000;
+const RATE_LIMIT_WAIT_MS = 60 * 60 * 1000;
 
 export type RefreshOutcome = "ok" | "error" | "rate_limit";
 
@@ -56,7 +56,7 @@ type Snapshot<T> = {
   items: readonly T[];
 };
 
-export function outcomeFromError(error: unknown): Exclude<RefreshOutcome, "ok"> {
+function outcomeFromError(error: unknown): Exclude<RefreshOutcome, "ok"> {
   if (error instanceof GitHubRequestError && error.kind === "rate_limit") return "rate_limit";
   return "error";
 }

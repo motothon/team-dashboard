@@ -1,6 +1,6 @@
 /** Pure judgments. The screen is compared with these, not with the app's modules. */
 
-export const STATUSES = ["awaiting_review", "changes_requested", "approved", "merged"];
+const STATUSES = ["awaiting_review", "changes_requested", "approved", "merged"];
 
 export const STATUS_LABELS = {
   awaiting_review: "レビュー待ち",
@@ -84,7 +84,7 @@ export function intervalCountingMerged(openCount, mergedCount) {
   return Math.max(1_800_000, (estimated * 3_600_000) / 50);
 }
 
-export function expectedGets(openPages, closedPages, openCount) {
+function expectedGets(openPages, closedPages, openCount) {
   return openPages + closedPages + openCount;
 }
 
@@ -119,7 +119,7 @@ function unique(values) {
   return new Set(values).size === values.length;
 }
 
-export function judgeColors(entries) {
+function judgeColors(entries) {
   const byStatus = new Map();
   for (const entry of entries) {
     if (!byStatus.has(entry.status)) byStatus.set(entry.status, entry);

@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 const pidFileName = "server.pid";
 const identityFileName = "server.identity";
 
-export function isPositiveInt(value) {
+function isPositiveInt(value) {
   return /^[1-9]\d*$/.test(String(value).trim());
 }
 
@@ -75,7 +75,7 @@ function treePids(pid, seen = new Set()) {
   return ids;
 }
 
-export function isListening(pid, port) {
+function isListening(pid, port) {
   const target = Number(port);
   if (!Number.isInteger(target) || target <= 0) return false;
   const inodes = listenInodes(target);
@@ -112,7 +112,7 @@ export function isLive(pid) {
   }
 }
 
-export function killTree(pid) {
+function killTree(pid) {
   const id = String(pid).trim();
   if (!isPositiveInt(id)) return;
   for (const child of children(id)) killTree(child);
@@ -142,14 +142,14 @@ export function killTree(pid) {
   }
 }
 
-export function writeIdentity(runDir, pid) {
+function writeIdentity(runDir, pid) {
   const described = describe(pid);
   if (!described) throw new Error(`cannot describe pid ${pid}`);
   writeFileSync(path.join(runDir, pidFileName), `${described.pid}\n`);
   writeFileSync(path.join(runDir, identityFileName), `${JSON.stringify(described)}\n`);
 }
 
-export function teardown(runDir) {
+function teardown(runDir) {
   const pidPath = path.join(runDir, pidFileName);
   const identityPath = path.join(runDir, identityFileName);
   let pidText = "";
