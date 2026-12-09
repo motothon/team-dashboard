@@ -18,13 +18,13 @@ npm ci
 ./scripts/run.sh --suite all
 ```
 
-`run.sh` が build のあと `npx vite preview --host 127.0.0.1` を起動する。ポートは 4813 から空いているものを使う。`http://127.0.0.1:<port>/` が 200 を返すまで最大 15 秒待つ。PID は `verification-artifacts/.run/server.pid`。
+`run.sh` が build のあと `node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --strictPort` を起動する。ポートは 4813 から空いているものを使う。指定したポートが使用中なら vite は失敗し、そのポートの別プロセスは pid にしない。`http://127.0.0.1:<port>/` が 200 を返すまで最大 15 秒待つ。`verification-artifacts/.run/server.pid` には、この実行が起動したプロセスの PID を書く。
 
 準備ができた画面には `#repository` と `#submit` がある。`owner/repo` を入れて「表示」を押すと一覧が出る。
 
 ## Doctor
 
-`./scripts/doctor.sh` は読み取り専用。Node 22 以上、リポジトリとスキルの `node_modules`、Chrome、空きポート、`https://api.github.com/rate_limit` の core 残量を見る。`/rate_limit` は API の枠を消費しない。`--json` で JSON を出す。終了コードは 0（健康）または 2（不健康）。
+`./scripts/doctor.sh` は読み取り専用。Node 22 以上、リポジトリとスキルの `node_modules`、Chrome、空きポート、`https://api.github.com/rate_limit` の core 残量を見る。外部コマンドは `node`、`npm`、`curl`、`git`。どれか無ければ終了コード 2。`/rate_limit` は API の枠を消費しない。`--json` で JSON を出す。終了コードは 0（健康）または 2（不健康）。
 
 残量が 30 以上なら qs と team-dashboard、20 以上 30 未満なら team-dashboard だけ、20 未満なら実データは skipped にする。`--real skip` は実 API を呼ばない。`--real force` は残量に関係なく両方呼ぶ。
 
@@ -48,7 +48,7 @@ npm ci
 
 ## Cleanup
 
-`./scripts/teardown.sh` は `verification-artifacts/.run/server.pid` の PID だけを止める。プロセス名では止めない。証拠は消さない。
+`./scripts/teardown.sh` は `verification-artifacts/.run/server.pid` の PID だけを止める。正の整数であり、起動時に保存したコマンドラインと開始時刻と一致するときだけ kill する。止めたあとは pid ファイルを消す。プロセス名では止めない。`--suite static` は launch しないので、何も止めない。証拠は消さない。
 
 ## Helpers
 

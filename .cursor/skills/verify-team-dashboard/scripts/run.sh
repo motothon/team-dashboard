@@ -65,9 +65,8 @@ port=""
 cleanup() {
   "$skill_dir/scripts/teardown.sh" || true
 }
-trap cleanup EXIT
-
 if [[ "$suite" != "static" ]]; then
+  trap cleanup EXIT
   port="$("$skill_dir/scripts/launch.sh")"
 fi
 
@@ -85,7 +84,9 @@ node "$skill_dir/scripts/drive.mjs" \
 drive_status=$?
 set -e
 
-cleanup
-trap - EXIT
+if [[ "$suite" != "static" ]]; then
+  cleanup
+  trap - EXIT
+fi
 node "$skill_dir/scripts/report.mjs" "$out" | tee "$out/report.md"
 exit "$drive_status"

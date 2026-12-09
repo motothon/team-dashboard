@@ -11,6 +11,13 @@ skill_dir="$(cd "$(dirname "$0")/.." && pwd)"
 root="$(cd "$skill_dir/../../.." && pwd)"
 export VERIFY_SKILL="$skill_dir"
 export VERIFY_ROOT="$root"
+missing=""
+for cmd in node npm curl git; do
+  if ! command -v "$cmd" >/dev/null 2>&1; then
+    missing="${missing}${cmd} "
+  fi
+done
+export VERIFY_MISSING_COMMANDS="$missing"
 
 node --input-type=module <<'EOF'
 import { existsSync } from "node:fs";
@@ -21,6 +28,9 @@ const skill = process.env.VERIFY_SKILL;
 const root = process.env.VERIFY_ROOT;
 const chrome = process.env.CHROME_PATH || "/usr/bin/google-chrome";
 const problems = [];
+for (const cmd of (process.env.VERIFY_MISSING_COMMANDS || "").trim().split(/\s+/).filter(Boolean)) {
+  problems.push(`コマンドがない: ${cmd}`);
+}
 const nodeMajor = Number(process.versions.node.split(".")[0]);
 if (nodeMajor < 22) problems.push(`Node ${process.versions.node} は 22 未満`);
 if (!existsSync(path.join(root, "node_modules", "vite"))) problems.push("リポジトリの node_modules がない");

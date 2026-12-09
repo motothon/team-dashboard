@@ -3,8 +3,10 @@
  * Proves the judgments fail when the observation is wrong, without editing the app.
  * This process exits 0. The cases it spawns exit 1.
  */
-import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
@@ -99,6 +101,56 @@ expect("remain 29", sameTargets(chooseRealTargets(29, policy), ["team-dashboard"
 expect("remain 20", sameTargets(chooseRealTargets(20, policy), ["team-dashboard"]));
 expect("remain 19", sameTargets(chooseRealTargets(19, policy), []));
 
+const repoRoot = path.resolve(skillRoot, "../../..");
+const runDir = path.join(repoRoot, "verification-artifacts", ".run");
+const launchScript = path.join(skillRoot, "scripts", "launch.sh");
+const teardownScript = path.join(skillRoot, "scripts", "teardown.sh");
+mkdirSync(runDir, { recursive: true });
+const savedPid = readMaybe(path.join(runDir, "server.pid"));
+const savedIdentity = readMaybe(path.join(runDir, "server.identity"));
+
+const taken = await occupy();
+const launchOccupied = runBash(launchScript, ["--port", String(taken.port)]);
+const takenAlive = alive(taken.pid) && (await portOpen(taken.port));
+taken.child.kill("SIGTERM");
+expect("port-taken launch fails", launchOccupied.status !== 0);
+expect("port-taken stranger lives", takenAlive);
+expect("port-taken pid file", !pidFileIs(taken.pid));
+
+const canary = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+await new Promise((resolve) => canary.once("spawn", resolve));
+writeFileSync(path.join(runDir, "server.pid"), `${canary.pid}\n`);
+rmSync(path.join(runDir, "server.identity"), { force: true });
+const teardownStranger = runBash(teardownScript, []);
+expect("stranger teardown status", teardownStranger.status === 0);
+expect("stranger lives", alive(canary.pid));
+
+for (const bad of ["0", "-1", "nope"]) {
+  writeFileSync(path.join(runDir, "server.pid"), `${bad}\n`);
+  const result = runBash(teardownScript, []);
+  expect(`bad pid ${bad} status`, result.status === 0);
+  expect(`bad pid ${bad} canary`, alive(canary.pid));
+}
+canary.kill("SIGTERM");
+
+const hidden = await listen(0);
+hidden.server.close();
+const fakeBin = mkdtempSync(path.join(os.tmpdir(), "verify-curl-"));
+writeFileSync(path.join(fakeBin, "curl"), "#!/bin/sh\nexit 1\n");
+chmodSync(path.join(fakeBin, "curl"), 0o755);
+const launchBroken = runBash(launchScript, ["--port", String(hidden.port)], {
+  PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
+});
+expect("mid-fail launch status", launchBroken.status !== 0);
+expect("mid-fail port free", await waitFor(() => portFree(hidden.port)));
+expect("mid-fail no vite", !cmdlineHas(hidden.port));
+rmSync(fakeBin, { recursive: true, force: true });
+
+if (savedPid == null) rmSync(path.join(runDir, "server.pid"), { force: true });
+else writeFileSync(path.join(runDir, "server.pid"), savedPid);
+if (savedIdentity == null) rmSync(path.join(runDir, "server.identity"), { force: true });
+else writeFileSync(path.join(runDir, "server.identity"), savedIdentity);
+
 if (failures.length > 0) {
   console.error(failures.join("\n"));
   process.exit(1);
@@ -107,4 +159,104 @@ console.log("selftest ok");
 
 function sameTargets(actual, expected) {
   return actual.length === expected.length && actual.every((item, index) => item === expected[index]);
+}
+
+function readMaybe(file) {
+  try {
+    return readFileSync(file);
+  } catch {
+    return null;
+  }
+}
+
+function runBash(script, args, env) {
+  return spawnSync(script, args, {
+    cwd: repoRoot,
+    encoding: "utf8",
+    env: { ...process.env, ...env },
+    timeout: 90_000,
+  });
+}
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function listen(port) {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", () => {
+      const address = server.address();
+      resolve({ server, port: address.port, pid: process.pid });
+    });
+  });
+}
+
+function portOpen(port) {
+  return new Promise((resolve) => {
+    const socket = net.connect(port, "127.0.0.1");
+    socket.once("connect", () => {
+      socket.end();
+      resolve(true);
+    });
+    socket.once("error", () => resolve(false));
+  });
+}
+
+function portFree(port) {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.once("error", () => resolve(false));
+    server.listen(port, "127.0.0.1", () => {
+      server.close(() => resolve(true));
+    });
+  });
+}
+
+function pidFileIs(pid) {
+  try {
+    return readFileSync(path.join(runDir, "server.pid"), "utf8").trim() === String(pid);
+  } catch {
+    return false;
+  }
+}
+
+function cmdlineHas(port) {
+  const needle = `--port\u0000${port}\u0000`;
+  for (const entry of readdirSync("/proc")) {
+    if (!/^\d+$/.test(entry)) continue;
+    try {
+      const text = readFileSync(`/proc/${entry}/cmdline`, "utf8");
+      if (text.includes("vite.js") && text.includes(needle)) return true;
+    } catch {
+      // The process can exit while we read.
+    }
+  }
+  return false;
+}
+
+async function occupy() {
+  const probe = await listen(0);
+  const port = probe.port;
+  await new Promise((resolve) => probe.server.close(resolve));
+  const child = spawn(process.execPath, ["-e", `const net=require("net"); net.createServer().listen(${port},"127.0.0.1"); setInterval(()=>{},1000);`], {
+    stdio: "ignore",
+  });
+  const opened = await waitFor(() => portOpen(port));
+  if (!opened) throw new Error(`could not occupy ${port}`);
+  return { child, pid: child.pid, port };
+}
+
+async function waitFor(check) {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if (await check()) return true;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return false;
 }

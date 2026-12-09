@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build, then serve dist with vite preview. Prints the port. Records only this server's pid.
+# Build, then serve dist with vite preview. The pid file is the process we started.
 set -euo pipefail
 
 port=""
@@ -21,6 +21,22 @@ root="$(cd "$skill_dir/../../.." && pwd)"
 run_dir="$root/verification-artifacts/.run"
 mkdir -p "$run_dir"
 
+started_pid=""
+finished=0
+wrote_identity=0
+stop_started() {
+  if [[ "$finished" -eq 1 ]]; then
+    return 0
+  fi
+  if [[ "$started_pid" =~ ^[1-9][0-9]*$ ]]; then
+    node "$skill_dir/lib/proc.mjs" kill-tree "$started_pid" || true
+  fi
+  if [[ "$wrote_identity" -eq 1 ]]; then
+    rm -f "$run_dir/server.pid" "$run_dir/server.identity"
+  fi
+}
+trap stop_started EXIT
+
 if [[ -z "$port" ]]; then
   port="$(node --input-type=module -e '
     import net from "node:net";
@@ -39,11 +55,17 @@ fi
 cd "$root"
 npm run build >"$run_dir/build.log" 2>&1
 
-npx vite preview --port "$port" --strictPort --host 127.0.0.1 >"$run_dir/preview.log" 2>&1 &
-echo $! >"$run_dir/launcher.pid"
+node "$root/node_modules/vite/bin/vite.js" preview --port "$port" --strictPort --host 127.0.0.1 >"$run_dir/preview.log" 2>&1 &
+started_pid=$!
+node "$skill_dir/lib/proc.mjs" write-identity "$run_dir" "$started_pid"
+wrote_identity=1
 
 ready=0
 for _ in $(seq 1 30); do
+  if ! kill -0 "$started_pid" 2>/dev/null; then
+    echo "preview exited" >&2
+    exit 1
+  fi
   if curl -sf -o /dev/null "http://127.0.0.1:${port}/"; then
     ready=1
     break
@@ -53,16 +75,9 @@ done
 
 if [[ "$ready" -ne 1 ]]; then
   echo "preview did not return 200 on port $port" >&2
-  kill "$(cat "$run_dir/launcher.pid")" 2>/dev/null || true
   exit 1
 fi
 
-listener="$(lsof -nP -iTCP:"$port" -sTCP:LISTEN -t | head -n 1)"
-if [[ -z "$listener" ]]; then
-  echo "no listener on port $port" >&2
-  kill "$(cat "$run_dir/launcher.pid")" 2>/dev/null || true
-  exit 1
-fi
-echo "$listener" >"$run_dir/server.pid"
+finished=1
 echo "$port" >"$run_dir/port"
 echo "$port"
