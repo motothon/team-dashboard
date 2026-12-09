@@ -1,0 +1,66 @@
+---
+name: verify-team-dashboard
+description: "team-dashboard の画面を puppeteer-core で動かし、静的チェック・モック・公開リポジトリの実データで検証して証拠を残す。検証botが合否を判断する前に使う。"
+---
+
+# verify-team-dashboard
+
+検証の実行と証拠の保存だけを行う。合否の最終判断と報告は検証botが行う。トークンは使わない。`Authorization` ヘッダが付いたリクエストが出たら fail にする。
+
+## Launch
+
+リポジトリのルートで依存を入れ、スキルのディレクトリでスキルの依存を入れる。Chrome は `/usr/bin/google-chrome`。別の実行ファイルは `CHROME_PATH`。
+
+```bash
+npm ci
+cd .cursor/skills/verify-team-dashboard
+npm ci
+./scripts/run.sh --suite all
+```
+
+`run.sh` が build のあと `npx vite preview --host 127.0.0.1` を起動する。ポートは 4813 から空いているものを使う。`http://127.0.0.1:<port>/` が 200 を返すまで最大 15 秒待つ。PID は `verification-artifacts/.run/server.pid`。
+
+準備ができた画面には `#repository` と `#submit` がある。`owner/repo` を入れて「表示」を押すと一覧が出る。
+
+## Doctor
+
+`./scripts/doctor.sh` は読み取り専用。Node 22 以上、リポジトリとスキルの `node_modules`、Chrome、空きポート、`https://api.github.com/rate_limit` の core 残量を見る。`/rate_limit` は API の枠を消費しない。`--json` で JSON を出す。終了コードは 0（健康）または 2（不健康）。
+
+残量が 30 以上なら qs と team-dashboard、20 以上 30 未満なら team-dashboard だけ、20 未満なら実データは skipped にする。`--real skip` は実 API を呼ばない。`--real force` は残量に関係なく両方呼ぶ。
+
+実データを含めて続けて実行するときは、実 API の残量が戻るように約20分空ける。
+
+## Drive
+
+`./scripts/run.sh --suite all` が doctor のあと static、launch、drive、teardown、report の順に実行する。スイートは `all`、`static`、`screen`、`real`、`mock`。
+
+画面の操作は puppeteer-core。安定したハンドルは `#repository`、`#submit`、`#updated-at`、`#refresh-now`、`#message`、`#filters`、`#filter-status`、`#filter-author`、`#pr-list`、`tr.pr-row`、`.pr-title`、`.pr-author`、`.pr-status-label`、`.pr-summary`、`.pr-filter-empty`。
+
+`https://api.github.com/` だけを横取りする。OPTIONS は 204 で、GET の回数に入れない。403 には `x-ratelimit-remaining: 0` を付ける。実データの同じ URL は 2 回目から記録を再生する。再生も GET の回数に入る。時計は 1000ms 以上の `setTimeout` だけを仮想化し、`__setOffset`、`__fireNext`、`__pending`、`__setVis` で進める。
+
+終了コードは 0（fail なし）、1（fail あり）、2（doctor が不健康）。known_gap は終了コードに影響しない。skipped があり fail がないときは verdict が incomplete。
+
+## Evidence
+
+保存先は `verification-artifacts/<40桁SHA>/`。作業ツリーが dirty なら `-dirty-<時刻>` を付ける。中身は `summary.json`、`static.log`、`requests.jsonl`、`timers.jsonl`、`screens/Cxx-*.png`、`real-responses/`、`doctor.json`、`report.md`。
+
+`./scripts/report.mjs <DIR>` が Markdown を出す。先頭は対象 SHA と結論。表は ID、内容、合否、確認方法、数値、証拠。続けて呼び出し数、実 API の残量（前と後）、known_gap と skipped の理由。最終確認時のヘッド SHA は検証botが追記する。
+
+## Cleanup
+
+`./scripts/teardown.sh` は `verification-artifacts/.run/server.pid` の PID だけを止める。プロセス名では止めない。証拠は消さない。
+
+## Helpers
+
+スキルのディレクトリで実行する。すべて実行権限がある。
+
+- `./scripts/doctor.sh [--json]`
+- `./scripts/launch.sh [--port N]`
+- `./scripts/teardown.sh`
+- `./scripts/run.sh [--suite all|static|screen|real|mock] [--real auto|skip|force] [--out DIR] [--sha SHA]`
+- `./scripts/drive.mjs`
+- `./scripts/report.mjs DIR`
+- `./scripts/selftest.mjs`
+- `node lib/fixtures.mjs [--open N] [--merged M]`
+
+地図は `features/`。アプリが変わったあとは `/maintain-verification-skill` で地図を揃える。
