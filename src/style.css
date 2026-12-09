@@ -171,7 +171,47 @@ button:disabled {
   }
 }
 
-.pr-status {
-  font-family: ui-monospace, "Cascadia Code", monospace;
-  font-size: 0.92rem;
+.pr-status-label {
+  display: inline-block;
+  padding: 0.12rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.pr-status-label[data-status="awaiting_review"] {
+  color: #143e6e;
+  background: #d9e7f7;
+}
+
+.pr-status-label[data-status="changes_requested"] {
+  color: #8a2418;
+  background: #f8d6d0;
+}
+
+.pr-status-label[data-status="approved"] {
+  color: #0f5c30;
+  background: #d4f0df;
+}
+
+.pr-status-label[data-status="merged"] {
+  color: #3d2f78;
+  background: #e4dff6;
+}
+
+.pr-row[data-status="awaiting_review"] {
+  box-shadow: inset 4px 0 0 #1f4f86;
+}
+
+.pr-row[data-status="changes_requested"] {
+  box-shadow: inset 4px 0 0 #c2412d;
+}
+
+.pr-row[data-status="approved"] {
+  box-shadow: inset 4px 0 0 #1d8a4a;
+}
+
+.pr-row[data-status="merged"] {
+  box-shadow: inset 4px 0 0 #5b4b9a;
 }

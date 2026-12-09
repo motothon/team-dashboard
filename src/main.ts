@@ -1,9 +1,5 @@
-import {
-  EMPTY_PULL_REQUESTS_MESSAGE,
-  fetchOpenPullRequests,
-  GitHubRequestError,
-  githubErrorMessage,
-} from "./github.ts";
+import { EMPTY_PULL_REQUESTS_MESSAGE, GitHubRequestError, githubErrorMessage } from "./github.ts";
+import { loadDashboardPullRequests } from "./loadDashboard.ts";
 import { renderPullRequestList } from "./render.ts";
 import "./style.css";
 
@@ -23,7 +19,7 @@ async function showRepository(repository: string): Promise<void> {
   renderPullRequestList([], list);
   setMessage("読み込み中…", "loading");
   try {
-    const pullRequests = await fetchOpenPullRequests(repository);
+    const pullRequests = await loadDashboardPullRequests(repository);
     renderPullRequestList(pullRequests, list);
     if (pullRequests.length === 0) setMessage(EMPTY_PULL_REQUESTS_MESSAGE, "empty");
     else setMessage("", "");
