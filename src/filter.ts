@@ -1,10 +1,18 @@
+import { REVIEW_STATUSES, type ReviewStatus } from "./reviewStatus.ts";
 import type { PullRequest } from "./types.ts";
 
 /**
  * Filter loaded pull requests without calling the API.
- * `statusOf` is the row-to-key function, so #2 can replace open/draft
- * without rewriting the match. Criteria live here so a redraw keeps them.
+ * `statusOf` is the row-to-key function. The screen passes `reviewStatusOf`.
+ * Criteria live here so a redraw keeps them.
  */
+
+/** Shown wherever a pull request has no login. */
+export const UNKNOWN_AUTHOR_LABEL = "（作成者不明）";
+
+export function authorLabel(author: string): string {
+  return author.length === 0 ? UNKNOWN_AUTHOR_LABEL : author;
+}
 
 /** Select value that means "every row". Not a GitHub login or a status key. */
 export const ALL_VALUE = "*";
@@ -12,8 +20,8 @@ export const ALL_VALUE = "*";
 const AUTHOR_PREFIX = "user:";
 
 export type FilterCriteria = {
-  /** null means every status key. */
-  status: string | null;
+  /** null means every review status. */
+  status: ReviewStatus | null;
   /** null means every author. */
   author: string | null;
 };
@@ -49,7 +57,7 @@ export function setSourcePullRequests(pullRequests: readonly PullRequest[]): voi
 
 export function filterPullRequests(
   pullRequests: readonly PullRequest[],
-  next: FilterCriteria,
+  next: { readonly status: string | null; readonly author: string | null },
   statusOf: (pullRequest: PullRequest) => string,
 ): PullRequest[] {
   return pullRequests.filter((pullRequest) => {
@@ -64,8 +72,11 @@ export function authorOptions(pullRequests: readonly PullRequest[]): string[] {
   return [...new Set(pullRequests.map((pullRequest) => pullRequest.author))].sort(byText);
 }
 
-export function statusFilterOptions(statusKeys: readonly string[]): FilterOption[] {
-  return [allOption(), ...statusKeys.map((key) => ({ value: key, label: key }))];
+export function statusFilterOptions<Status extends string>(
+  statusKeys: readonly Status[],
+  labelOf: (key: Status) => string = (key) => key,
+): FilterOption[] {
+  return [allOption(), ...statusKeys.map((key) => ({ value: key, label: labelOf(key) }))];
 }
 
 /** Author menu for the loaded rows. Keeps `selectedAuthor` even if that login is absent. */
@@ -82,7 +93,7 @@ export function authorFilterOptions(
     allOption(),
     ...authors.map((author) => ({
       value: authorOptionValue(author),
-      label: author.length === 0 ? "（作成者不明）" : author,
+      label: authorLabel(author),
     })),
   ];
 }
@@ -93,9 +104,13 @@ export function authorOptionValue(author: string): string {
 
 export function criteriaFromControls(statusValue: string, authorValue: string): FilterCriteria {
   return {
-    status: statusValue === ALL_VALUE ? null : statusValue,
+    status: isReviewStatus(statusValue) ? statusValue : null,
     author: authorFromControl(authorValue),
   };
+}
+
+function isReviewStatus(value: string): value is ReviewStatus {
+  return (REVIEW_STATUSES as readonly string[]).includes(value);
 }
 
 function authorFromControl(value: string): string | null {

@@ -1,6 +1,7 @@
 import {
   ALL_VALUE,
   authorFilterOptions,
+  authorLabel,
   authorOptionValue,
   filterCriteria,
   filterPullRequests,
@@ -9,13 +10,9 @@ import {
   statusFilterOptions,
   type FilterOption,
 } from "./filter.ts";
-import { reviewStatusLabel, reviewStatusOf } from "./reviewStatus.ts";
+import { REVIEW_STATUSES, reviewStatusLabel, reviewStatusOf } from "./reviewStatus.ts";
 import { summarizePullRequests } from "./summary.ts";
-import { LIST_STATUSES, listStatus, type ListStatus } from "./status.ts";
 import type { PullRequest } from "./types.ts";
-
-/** Shown even at zero. Keep this list in step with the keys `listStatus` returns. */
-const SUMMARY_STATUSES: readonly ListStatus[] = ["open", "draft"];
 
 /**
  * The only draw entry point. Pass the full fetched list: the summary counts
@@ -32,7 +29,7 @@ export function renderPullRequestList(
     syncFilterControls(pullRequests);
   }
 
-  const visible = filterPullRequests(pullRequests, filterCriteria(), listStatus);
+  const visible = filterPullRequests(pullRequests, filterCriteria(), reviewStatusOf);
   container.replaceChildren(renderSummary(pullRequests));
   if (visible.length === 0) {
     if (pullRequests.length > 0) container.append(noMatch());
@@ -60,7 +57,7 @@ export function renderPullRequestList(
 }
 
 function renderSummary(pullRequests: readonly PullRequest[]): HTMLElement {
-  const summary = summarizePullRequests(pullRequests, listStatus, SUMMARY_STATUSES);
+  const summary = summarizePullRequests(pullRequests, reviewStatusOf, REVIEW_STATUSES);
   const section = document.createElement("section");
   section.className = "pr-summary";
 
@@ -77,12 +74,12 @@ function renderSummary(pullRequests: readonly PullRequest[]): HTMLElement {
     total,
     renderSummaryGroup(
       "状態",
-      summary.byStatus.map((item) => ({ label: item.status, count: item.count })),
+      summary.byStatus.map((item) => ({ label: reviewStatusLabel(item.status), count: item.count })),
     ),
     renderSummaryGroup(
       "作成者",
       summary.byAuthor.map((item) => ({
-        label: item.author || "（不明）",
+        label: authorLabel(item.author),
         count: item.count,
       })),
     ),
@@ -145,7 +142,7 @@ function renderRow(pullRequest: PullRequest): HTMLTableRowElement {
 
   const authorCell = document.createElement("td");
   authorCell.className = "pr-author";
-  authorCell.textContent = pullRequest.author;
+  authorCell.textContent = authorLabel(pullRequest.author);
 
   const label = document.createElement("span");
   label.className = "pr-status-label";
@@ -173,7 +170,13 @@ function syncFilterControls(pullRequests: readonly PullRequest[]): void {
   const criteria = filterCriteria();
   const status = control("filter-status");
   const author = control("filter-author");
-  if (status) fillSelect(status, statusFilterOptions(LIST_STATUSES), criteria.status ?? ALL_VALUE);
+  if (status) {
+    fillSelect(
+      status,
+      statusFilterOptions(REVIEW_STATUSES, reviewStatusLabel),
+      criteria.status ?? ALL_VALUE,
+    );
+  }
   if (author) {
     const value = criteria.author === null ? ALL_VALUE : authorOptionValue(criteria.author);
     fillSelect(author, authorFilterOptions(pullRequests, criteria.author), value);

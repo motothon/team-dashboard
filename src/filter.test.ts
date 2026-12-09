@@ -83,7 +83,7 @@ describe("filterPullRequests", () => {
 
   it("does not mutate the input or read the stored criteria", () => {
     const input = [...rows];
-    setFilterCriteria({ status: "draft", author: "hubot" });
+    setFilterCriteria({ status: "changes_requested", author: "hubot" });
 
     expect(filterPullRequests(input, { status: null, author: null }, listStatus)).toEqual(rows);
     expect(input).toEqual(rows);
@@ -142,12 +142,12 @@ describe("filter choices", () => {
 
   it("reads すべて, a status key, and an author control back into criteria", () => {
     expect(criteriaFromControls(ALL_VALUE, ALL_VALUE)).toEqual({ status: null, author: null });
-    expect(criteriaFromControls("draft", authorOptionValue("octocat"))).toEqual({
-      status: "draft",
+    expect(criteriaFromControls("changes_requested", authorOptionValue("octocat"))).toEqual({
+      status: "changes_requested",
       author: "octocat",
     });
-    expect(criteriaFromControls("open", authorOptionValue(""))).toEqual({
-      status: "open",
+    expect(criteriaFromControls("approved", authorOptionValue(""))).toEqual({
+      status: "approved",
       author: "",
     });
   });
@@ -155,11 +155,11 @@ describe("filter choices", () => {
 
 describe("stored criteria", () => {
   it("round-trips a copy and resets to every row", () => {
-    setFilterCriteria({ status: "draft", author: "octocat" });
+    setFilterCriteria({ status: "changes_requested", author: "octocat" });
     const stored = filterCriteria();
-    stored.status = "open";
+    stored.status = "approved";
 
-    expect(filterCriteria()).toEqual({ status: "draft", author: "octocat" });
+    expect(filterCriteria()).toEqual({ status: "changes_requested", author: "octocat" });
     resetFilterCriteria();
     expect(filterCriteria()).toEqual({ status: null, author: null });
   });

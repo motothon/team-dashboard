@@ -12,6 +12,14 @@ import type { PullRequest } from "./types.ts";
  */
 export type ReviewStatus = "awaiting_review" | "changes_requested" | "approved" | "merged";
 
+/** Filter menu and summary share this order: レビュー待ち・要修正・合格・マージ済み. */
+export const REVIEW_STATUSES: readonly ReviewStatus[] = [
+  "awaiting_review",
+  "changes_requested",
+  "approved",
+  "merged",
+];
+
 export type PullRequestReview = {
   id: number;
   reviewer: string;

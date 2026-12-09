@@ -93,7 +93,8 @@ async function loadRepository(): Promise<RefreshLoadResult> {
     if (decision.updateTimestamp) setUpdatedAt(new Date());
     if (pullRequests.length === 0) setMessage(EMPTY_PULL_REQUESTS_MESSAGE, "empty");
     else setMessage("", "");
-    return { outcome: decision.outcome, openCount: pullRequests.length };
+    const openCount = pullRequests.filter((pullRequest) => pullRequest.state === "open").length;
+    return { outcome: decision.outcome, openCount };
   } catch (error) {
     if (serial !== requestSerial) return "ok";
     const decision = decideRefresh({
