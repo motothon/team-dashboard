@@ -1,3 +1,4 @@
+import type { PullRequestReview } from "./reviewStatus.ts";
 import type { PullRequest } from "./types.ts";
 
 export type GitHubErrorKind =
@@ -136,4 +137,71 @@ export async function fetchOpenPullRequests(repository: string): Promise<PullReq
   }
 
   return pulls;
+}
+
+/** Recently updated merged pull requests. One closed page, plus a second only when the first has fewer than 10. */
+const RECENT_MERGED_LIMIT = 10;
+const MERGED_MAX_PAGES = 2;
+/** Reviews are oldest-first. Follow a few pages so a later approval is not stuck on page 2. */
+const REVIEW_MAX_PAGES = 3;
+
+export async function fetchRecentMergedPullRequests(repository: string): Promise<PullRequest[]> {
+  const { owner, repo } = parseRepository(repository);
+  const merged: PullRequest[] = [];
+  const seen = new Set<string>();
+  let url: string | null =
+    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls?state=closed&sort=updated&direction=desc&per_page=100`;
+
+  for (let page = 0; url && page < MERGED_MAX_PAGES && merged.length < RECENT_MERGED_LIMIT; page += 1) {
+    if (seen.has(url)) break;
+    seen.add(url);
+    const result = await fetchPage(url);
+    for (const item of result.items) {
+      const pullRequest = toPullRequest(item);
+      if (!pullRequest.merged) continue;
+      merged.push(pullRequest);
+      if (merged.length >= RECENT_MERGED_LIMIT) break;
+    }
+    url = result.next;
+  }
+
+  return merged;
+}
+
+/** Reviews for one open pull request. Merged rows do not need this call. */
+export async function fetchPullRequestReviews(
+  repository: string,
+  pullNumber: number,
+): Promise<PullRequestReview[]> {
+  const { owner, repo } = parseRepository(repository);
+  const reviews: PullRequestReview[] = [];
+  const seen = new Set<string>();
+  let url: string | null =
+    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${encodeURIComponent(String(pullNumber))}/reviews?per_page=100`;
+
+  for (let page = 0; url && page < REVIEW_MAX_PAGES; page += 1) {
+    if (seen.has(url)) break;
+    seen.add(url);
+    const result = await fetchPage(url);
+    for (const item of result.items) {
+      const review = toPullRequestReview(item);
+      if (review) reviews.push(review);
+    }
+    url = result.next;
+  }
+
+  return reviews;
+}
+
+function toPullRequestReview(value: unknown): PullRequestReview | null {
+  if (!isRecord(value) || typeof value.id !== "number" || typeof value.state !== "string") return null;
+  const user = value.user;
+  const reviewer = isRecord(user) && typeof user.login === "string" ? user.login : "";
+  if (!reviewer) return null;
+  return {
+    id: value.id,
+    reviewer,
+    state: value.state,
+    submittedAt: typeof value.submitted_at === "string" ? value.submitted_at : "",
+  };
 }

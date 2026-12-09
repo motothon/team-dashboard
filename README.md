@@ -42,6 +42,8 @@ npm run typecheck
 後続の変更が同じ入口を使えるように、役割を分けています。
 
 - `src/types.ts` — `PullRequest`（`number`, `title`, `url`, `author`, `draft`, `state`, `merged`, `createdAt`, `updatedAt`）
-- `src/github.ts` — `fetchOpenPullRequests("owner/repo")` が `PullRequest[]` を返す
+- `src/github.ts` — `fetchOpenPullRequests("owner/repo")` が開いている `PullRequest[]` を返す。`fetchRecentMergedPullRequests` は直近にマージされたPRを最大10件、`fetchPullRequestReviews` は1件分のレビューを返す
+- `src/loadDashboard.ts` — `loadDashboardPullRequests("owner/repo")` が開いているPRと直近マージを返し、開いているPRにレビューを付ける
+- `src/reviewStatus.ts` — `ReviewStatus`（`awaiting_review` / `changes_requested` / `approved` / `merged`）。`reviewStatusOf` が行の状態、`reviewStatusLabel` が日本語（レビュー待ち・要修正・合格・マージ済み）。レビュアーごとの最新は `APPROVED`・`CHANGES_REQUESTED`・`DISMISSED` のうち最も新しいもの。`COMMENTED` と `PENDING` は無視する。`DISMISSED` が最新のレビュアーは承認にも要修正にも数えない
 - `src/render.ts` — `renderPullRequestList(pullRequests, container)` が一覧描画の唯一の入口
-- `src/status.ts` — 行に出す状態ラベル（現在は `open` / `draft`）
+- `src/status.ts` — `listStatus`（`open` / `draft`）。旧・未使用。画面では使っていない
