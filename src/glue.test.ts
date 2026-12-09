@@ -313,6 +313,44 @@ describe("the dashboard within the rate limit", () => {
     expect(required<HTMLParagraphElement>("#rate-limit").textContent).toBe(rateLine(0));
   });
 
+  it("shows the open pulls 状態未取得 with the list rate-limit error when no call is left for the closed list", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    document.body.innerHTML = PAGE;
+    let forbidden = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = urlOf(input);
+      if (url.includes("state=open")) return json(openPulls.slice(0, 4), 200, rateHeaders(0));
+      forbidden += 1;
+      return json({ message: "API rate limit exceeded" }, 403, rateHeaders(0));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await import("./main.ts");
+    required<HTMLInputElement>("#repository").value = "ljharb/qs";
+    required<HTMLFormElement>("#repo-form").dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+    await until(() => !refreshButton().disabled);
+
+    expect(rowLabelsByNumber()).toEqual({
+      1: "状態未取得",
+      2: "状態未取得",
+      3: "状態未取得",
+      4: "状態未取得",
+    });
+    expect(messageText()).toBe(
+      "GitHub API のレート制限に達しました。しばらく時間をおいてから再度お試しください。",
+    );
+    expect(required<HTMLParagraphElement>("#message").dataset.kind).toBe("rate_limit");
+    expect(required<HTMLParagraphElement>("#rate-limit").textContent).toBe(rateLine(0));
+    expect(summaryStatusLabels()).toEqual(["レビュー待ち", "要修正", "合格", "マージ済み", "状態未取得"]);
+    expect(summaryStatusCounts()).toEqual(["0件", "0件", "0件", "未取得", "4件"]);
+    const urls = fetchMock.mock.calls.map((call) => urlOf(call[0]));
+    expect(urls.filter((url) => url.includes("state=closed") || url.includes("/reviews"))).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(forbidden).toBe(0);
+  });
+
   it("keeps the rows and shows the failed response's rate limit, then clears it for another repository", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     document.body.innerHTML = PAGE;

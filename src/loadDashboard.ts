@@ -20,11 +20,19 @@ export type DashboardPullRequest = PullRequest & {
   status: ReviewStatus | null;
 };
 
+/**
+ * "unfetched": the open list finished with remaining 0, this repository had no
+ * cached review status, and the closed list was not requested. Every row is then
+ * an open pull with status null.
+ */
+export type ClosedList = "fetched" | "unfetched";
+
 export type DashboardLoad = {
   pullRequests: DashboardPullRequest[];
   rateLimit: RateLimit | null;
   requestCount: number;
   hitRateLimit: boolean;
+  closedList: ClosedList;
 };
 
 const REVIEW_CONCURRENCY = 4;
@@ -33,15 +41,36 @@ const CLOSED_PAGES_RESERVED = 2;
 
 /**
  * Open pull requests, plus up to 10 recently merged ones.
- * Both lists are always fetched first. Review requests then run, newest
- * `updatedAt` first, only for open pulls whose cached status is stale, and only
- * while the remaining count still covers the next display's lists.
+ * Both lists are fetched first, except that when the open list leaves no calls
+ * and no review status is cached, the open rows return 状態未取得 without the
+ * closed list.
+ * Review requests then run, newest `updatedAt` first, only for open pulls whose
+ * cached status is stale, and only while the remaining count still covers the
+ * next display's lists.
  */
 export async function loadDashboardPullRequests(repository: string): Promise<DashboardLoad> {
   const log: RateLimitLog = { requestCount: 0, rateLimit: null, maxRequests: Infinity };
   const open = await fetchOpenPullRequests(repository, log);
   const openPages = log.requestCount;
-  const merged = await fetchRecentMergedPullRequests(repository, log);
+  let merged: PullRequest[];
+  try {
+    merged = await fetchRecentMergedPullRequests(repository, log);
+  } catch (error) {
+    const closedListSkipped =
+      error instanceof GitHubRequestError &&
+      error.kind === "rate_limit" &&
+      log.requestCount === openPages &&
+      log.rateLimit?.remaining === 0 &&
+      readReviewStatusCache(repository).size === 0;
+    if (!closedListSkipped) throw error;
+    return {
+      pullRequests: open.map((pullRequest) => ({ ...pullRequest, reviews: [], status: null })),
+      rateLimit: log.rateLimit,
+      requestCount: log.requestCount,
+      hitRateLimit: false,
+      closedList: "unfetched",
+    };
+  }
   if (log.rateLimit) {
     const reserved = openPages + CLOSED_PAGES_RESERVED;
     log.maxRequests = log.requestCount + Math.max(0, log.rateLimit.remaining - reserved);
@@ -98,6 +127,7 @@ export async function loadDashboardPullRequests(repository: string): Promise<Das
     rateLimit: log.rateLimit,
     requestCount: log.requestCount,
     hitRateLimit,
+    closedList: "fetched",
   };
 }
 

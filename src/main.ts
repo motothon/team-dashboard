@@ -19,7 +19,7 @@ import {
   type RateLimit,
   REVIEW_RATE_LIMIT_MESSAGE,
 } from "./github.ts";
-import { loadDashboardPullRequests } from "./loadDashboard.ts";
+import { type ClosedList, loadDashboardPullRequests } from "./loadDashboard.ts";
 import { renderPullRequestList } from "./render.ts";
 import { listedStatusOf } from "./reviewStatus.ts";
 import type { PullRequest } from "./types.ts";
@@ -98,12 +98,14 @@ async function loadRepository(): Promise<RefreshLoadResult> {
       repository,
       result: { ok: true, items: pullRequests },
     });
-    if (decision.replaceList) paintPullRequests(decision.items);
+    if (decision.replaceList) paintPullRequests(decision.items, load.closedList);
     shown = { repository, items: pullRequests };
     filters.hidden = false;
     if (decision.updateTimestamp) setUpdatedAt(new Date());
     setRateLimit(load.rateLimit);
-    if (load.hitRateLimit) setMessage(REVIEW_RATE_LIMIT_MESSAGE, "rate_limit");
+    if (load.closedList === "unfetched") {
+      setMessage(githubErrorMessage(new GitHubRequestError("rate_limit")), "rate_limit");
+    } else if (load.hitRateLimit) setMessage(REVIEW_RATE_LIMIT_MESSAGE, "rate_limit");
     else if (pullRequests.length === 0) setMessage(EMPTY_PULL_REQUESTS_MESSAGE, "empty");
     else setMessage("", "");
     return {
@@ -139,8 +141,8 @@ async function loadRepository(): Promise<RefreshLoadResult> {
 }
 
 /** Redraw the loaded rows. The message stays with the last fetch. */
-function paintPullRequests(items: readonly PullRequest[]): void {
-  renderPullRequestList(items, list);
+function paintPullRequests(items: readonly PullRequest[], closedList: ClosedList): void {
+  renderPullRequestList(items, list, closedList);
 }
 
 /** Drop the list without painting a zero summary. */

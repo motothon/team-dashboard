@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { resetFilterCriteria, setFilterCriteria, setSourcePullRequests } from "./filter.ts";
+import {
+  resetFilterCriteria,
+  setFilterCriteria,
+  setSourcePullRequests,
+  sourcePullRequests,
+} from "./filter.ts";
 import { renderPullRequestList } from "./render.ts";
 import type { ReviewStatus } from "./reviewStatus.ts";
 import type { PullRequest } from "./types.ts";
@@ -109,6 +114,28 @@ describe("renderPullRequestList with unfetched statuses", () => {
     setFilterCriteria({ status: null, author: null });
     draw(rows);
     expect(rowLabels()).toEqual(["合格", "状態未取得", "状態未取得", "マージ済み"]);
+  });
+});
+
+describe("renderPullRequestList when the closed list was not fetched", () => {
+  it("counts マージ済み as 未取得 through a filter redraw, and as 件 again for the next list", () => {
+    const open = [row(1, "ada", null), row(2, "bea", null)];
+    renderPullRequestList(open, list(), "unfetched");
+    expect(summaryStatuses()).toEqual([
+      ["レビュー待ち", "0件"],
+      ["要修正", "0件"],
+      ["合格", "0件"],
+      ["マージ済み", "未取得"],
+      ["状態未取得", "2件"],
+    ]);
+
+    setFilterCriteria({ status: null, author: "ada" });
+    draw(sourcePullRequests());
+    expect(rowLabels()).toEqual(["状態未取得"]);
+    expect(summaryStatuses()).toContainEqual(["マージ済み", "未取得"]);
+
+    draw([...open]);
+    expect(summaryStatuses()).toContainEqual(["マージ済み", "0件"]);
   });
 });
 

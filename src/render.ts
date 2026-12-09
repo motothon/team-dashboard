@@ -6,10 +6,12 @@ import {
   filterCriteria,
   filterPullRequests,
   setSourcePullRequests,
+  sourceClosedList,
   sourcePullRequests,
   statusFilterOptions,
   type FilterOption,
 } from "./filter.ts";
+import type { ClosedList } from "./loadDashboard.ts";
 import {
   listedStatusLabel,
   listedStatusOf,
@@ -24,18 +26,20 @@ import type { PullRequest } from "./types.ts";
  * every row, and the held filter is applied to the table only, so a later
  * refresh can call this again without dropping the current criteria.
  * Replacing the container leaves the filter controls, which sit outside it, in place.
+ * `closedList` is stored with new rows only, so a filter redraw keeps the stored one.
  */
 export function renderPullRequestList(
   pullRequests: readonly PullRequest[],
   container: HTMLElement,
+  closedList: ClosedList = "fetched",
 ): void {
   if (pullRequests !== sourcePullRequests()) {
-    setSourcePullRequests(pullRequests);
+    setSourcePullRequests(pullRequests, closedList);
     syncFilterControls(pullRequests);
   }
 
   const visible = filterPullRequests(pullRequests, filterCriteria(), listedStatusOf);
-  container.replaceChildren(renderSummary(pullRequests));
+  container.replaceChildren(renderSummary(pullRequests, sourceClosedList()));
   if (visible.length === 0) {
     if (pullRequests.length > 0) container.append(noMatch());
     return;
@@ -61,7 +65,7 @@ export function renderPullRequestList(
   container.append(table);
 }
 
-function renderSummary(pullRequests: readonly PullRequest[]): HTMLElement {
+function renderSummary(pullRequests: readonly PullRequest[], closedList: ClosedList): HTMLElement {
   const summary = summarizePullRequests(pullRequests, listedStatusOf, REVIEW_STATUSES);
   const section = document.createElement("section");
   section.className = "pr-summary";
@@ -79,7 +83,10 @@ function renderSummary(pullRequests: readonly PullRequest[]): HTMLElement {
     total,
     renderSummaryGroup(
       "状態",
-      summary.byStatus.map((item) => ({ label: listedStatusLabel(item.status), count: item.count })),
+      summary.byStatus.map((item) => ({
+        label: listedStatusLabel(item.status),
+        count: item.status === "merged" && closedList === "unfetched" ? null : item.count,
+      })),
     ),
     renderSummaryGroup(
       "作成者",
@@ -92,9 +99,10 @@ function renderSummary(pullRequests: readonly PullRequest[]): HTMLElement {
   return section;
 }
 
+/** A null count was not fetched and shows 未取得. */
 function renderSummaryGroup(
   heading: string,
-  items: readonly { label: string; count: number }[],
+  items: readonly { label: string; count: number | null }[],
 ): HTMLElement {
   const group = document.createElement("div");
   group.className = "pr-summary-group";
@@ -120,7 +128,7 @@ function renderSummaryGroup(
     label.textContent = item.label;
     const count = document.createElement("span");
     count.className = "pr-summary-count";
-    count.textContent = `${item.count}件`;
+    count.textContent = item.count === null ? "未取得" : `${item.count}件`;
     row.append(label, count);
     list.append(row);
   }
