@@ -30,6 +30,10 @@ const MESSAGES: Record<GitHubErrorKind, string> = {
 
 export const EMPTY_PULL_REQUESTS_MESSAGE = "開いているプルリクエストはありません。";
 
+/** A review request hit the limit. The list is shown, with the rest 状態未取得. */
+export const REVIEW_RATE_LIMIT_MESSAGE =
+  "GitHub API の呼び出し上限に達しました。取得できた状態だけを表示し、残りは状態未取得です。";
+
 export function githubErrorMessage(error: unknown): string {
   if (error instanceof GitHubRequestError) return MESSAGES[error.kind];
   return MESSAGES.unavailable;

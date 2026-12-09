@@ -39,10 +39,31 @@ export const RATE_LIMIT_WAIT_MS = 60 * 60 * 1000;
 
 export type RefreshOutcome = "ok" | "error" | "rate_limit";
 
-/** A successful load can carry the open-pull-request count that sets the next delay. */
+/** A successful load can carry the open-pull-request count or an explicit next delay. */
 export type RefreshLoadResult =
   | RefreshOutcome
-  | { outcome: RefreshOutcome; openCount: number };
+  | { outcome: RefreshOutcome; openCount?: number; delayMs?: number };
+
+/**
+ * Next automatic reload.
+ * Unfetched rows wait until the rate-limit reset when that is later than 30 minutes.
+ * A complete load waits max(30 minutes, calls made / 50 × 1 hour).
+ */
+export function refreshDelayMs(input: {
+  requestCount: number;
+  hasUnfetched: boolean;
+  resetAtMs: number | null;
+  nowMs: number;
+}): number {
+  if (input.hasUnfetched) {
+    const untilReset = input.resetAtMs === null ? 0 : Math.max(0, input.resetAtMs - input.nowMs);
+    return Math.max(REFRESH_INTERVAL_MS, untilReset);
+  }
+  return Math.max(
+    REFRESH_INTERVAL_MS,
+    (input.requestCount * HOUR_MS) / AUTOMATIC_REQUEST_BUDGET,
+  );
+}
 
 export type RefreshDecision<T> = {
   items: readonly T[];
@@ -128,6 +149,7 @@ type CreateAutoRefreshOptions = {
 function readLoadResult(result: RefreshLoadResult): {
   outcome: RefreshOutcome;
   openCount?: number;
+  delayMs?: number;
 } {
   if (typeof result === "string") return { outcome: result };
   return result;
@@ -193,16 +215,19 @@ export function createAutoRefresh(options: CreateAutoRefreshOptions): AutoRefres
     void (async () => {
       let outcome: RefreshOutcome = "error";
       let openCount: number | undefined;
+      let delayMs: number | undefined;
       try {
         const result = readLoadResult(await options.load());
         outcome = result.outcome;
         openCount = result.openCount;
+        delayMs = result.delayMs;
       } catch {
         outcome = "error";
       }
       if (inflight === done) inflight = undefined;
       if (!stopped && runEpoch === epoch) {
-        if (outcome === "ok" && openCount !== undefined) intervalMs = refreshIntervalMs(openCount);
+        if (outcome === "ok" && delayMs !== undefined) intervalMs = delayMs;
+        else if (outcome === "ok" && openCount !== undefined) intervalMs = refreshIntervalMs(openCount);
         schedule(outcome === "rate_limit" ? rateLimitWaitMs : intervalMs);
       }
       resolveDone();

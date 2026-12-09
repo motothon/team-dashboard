@@ -2,6 +2,7 @@ import {
   createAutoRefresh,
   decideRefresh,
   formatLocalTimestamp,
+  refreshDelayMs,
   type RefreshLoadResult,
 } from "./autoRefresh.ts";
 import {
@@ -11,9 +12,16 @@ import {
   setSourcePullRequests,
   sourcePullRequests,
 } from "./filter.ts";
-import { EMPTY_PULL_REQUESTS_MESSAGE, GitHubRequestError, githubErrorMessage } from "./github.ts";
+import {
+  EMPTY_PULL_REQUESTS_MESSAGE,
+  GitHubRequestError,
+  githubErrorMessage,
+  type RateLimit,
+  REVIEW_RATE_LIMIT_MESSAGE,
+} from "./github.ts";
 import { loadDashboardPullRequests } from "./loadDashboard.ts";
 import { renderPullRequestList } from "./render.ts";
+import { listedStatusOf } from "./reviewStatus.ts";
 import type { PullRequest } from "./types.ts";
 import "./style.css";
 
@@ -27,6 +35,7 @@ const statusSelect = required<HTMLSelectElement>("#filter-status");
 const authorSelect = required<HTMLSelectElement>("#filter-author");
 const refreshNowButton = required<HTMLButtonElement>("#refresh-now");
 const updatedAt = required<HTMLParagraphElement>("#updated-at");
+const rateLimitLine = required<HTMLParagraphElement>("#rate-limit");
 
 let requested = "";
 let pending = 0;
@@ -77,11 +86,13 @@ async function loadRepository(): Promise<RefreshLoadResult> {
       filters.hidden = true;
       clearList();
       setUpdatedAt(null);
+      setRateLimit(null);
       setMessage("読み込み中…", "loading");
     }
 
-    const { pullRequests } = await loadDashboardPullRequests(repository);
+    const load = await loadDashboardPullRequests(repository);
     if (serial !== requestSerial) return "ok";
+    const pullRequests = load.pullRequests;
     const decision = decideRefresh({
       previous: shown,
       repository,
@@ -91,10 +102,19 @@ async function loadRepository(): Promise<RefreshLoadResult> {
     shown = { repository, items: pullRequests };
     filters.hidden = false;
     if (decision.updateTimestamp) setUpdatedAt(new Date());
-    if (pullRequests.length === 0) setMessage(EMPTY_PULL_REQUESTS_MESSAGE, "empty");
+    setRateLimit(load.rateLimit);
+    if (load.hitRateLimit) setMessage(REVIEW_RATE_LIMIT_MESSAGE, "rate_limit");
+    else if (pullRequests.length === 0) setMessage(EMPTY_PULL_REQUESTS_MESSAGE, "empty");
     else setMessage("", "");
-    const openCount = pullRequests.filter((pullRequest) => pullRequest.state === "open").length;
-    return { outcome: decision.outcome, openCount };
+    return {
+      outcome: decision.outcome,
+      delayMs: refreshDelayMs({
+        requestCount: load.requestCount,
+        hasUnfetched: pullRequests.some((pullRequest) => listedStatusOf(pullRequest) === "unfetched"),
+        resetAtMs: load.rateLimit?.resetAtMs ?? null,
+        nowMs: Date.now(),
+      }),
+    };
   } catch (error) {
     if (serial !== requestSerial) return "ok";
     const decision = decideRefresh({
@@ -128,6 +148,12 @@ function clearList(): void {
 
 function setUpdatedAt(date: Date | null): void {
   updatedAt.textContent = date ? `最終更新: ${formatLocalTimestamp(date)}` : "";
+}
+
+function setRateLimit(rate: RateLimit | null): void {
+  rateLimitLine.textContent = rate
+    ? `残り ${rate.remaining}/${rate.limit}（次に取れる時刻: ${formatLocalTimestamp(new Date(rate.resetAtMs))}）`
+    : "";
 }
 
 function setBusy(busy: boolean): void {

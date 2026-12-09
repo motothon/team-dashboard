@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { REFRESH_INTERVAL_MS } from "./autoRefresh.ts";
+import { formatLocalTimestamp, REFRESH_INTERVAL_MS } from "./autoRefresh.ts";
 
 const PAGE = `
   <form id="repo-form">
@@ -8,6 +8,7 @@ const PAGE = `
     <button id="submit" type="submit">表示</button>
   </form>
   <p id="updated-at"></p>
+  <p id="rate-limit"></p>
   <button id="refresh-now" type="button">今すぐ更新</button>
   <p id="message"></p>
   <div id="filters" hidden>
@@ -22,6 +23,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.resetModules();
   document.body.replaceChildren();
+  localStorage.clear();
 });
 
 function pull(number: number, login: string | null, title: string, merged: boolean) {
@@ -58,11 +60,41 @@ const mergedPulls = [
   pull(110, null, "Merged unknown", true),
 ];
 
-function json(body: unknown): Response {
+function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
-    status: 200,
-    headers: { "Content-Type": "application/json" },
+    status,
+    headers: { "Content-Type": "application/json", ...headers },
   });
+}
+
+const RESET_SECONDS = 1_796_000_000;
+
+function rateHeaders(remaining: number): Record<string, string> {
+  return {
+    "x-ratelimit-limit": "60",
+    "x-ratelimit-remaining": String(remaining),
+    "x-ratelimit-reset": String(RESET_SECONDS),
+  };
+}
+
+function rateLine(remaining: number): string {
+  return `残り ${remaining}/60（次に取れる時刻: ${formatLocalTimestamp(new Date(RESET_SECONDS * 1000))}）`;
+}
+
+function urlOf(input: RequestInfo | URL): string {
+  return typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+}
+
+function minute(offset: number): string {
+  return new Date(Date.UTC(2026, 11, 1, 0, offset)).toISOString().replace(".000Z", "Z");
+}
+
+async function show(repository: string): Promise<void> {
+  required<HTMLInputElement>("#repository").value = repository;
+  required<HTMLFormElement>("#repo-form").dispatchEvent(
+    new Event("submit", { bubbles: true, cancelable: true }),
+  );
+  await until(() => !refreshButton().disabled && summaryTotal() !== "");
 }
 
 describe("the combined dashboard", () => {
@@ -195,6 +227,200 @@ describe("the combined dashboard", () => {
     expect(rowLabels().filter((label) => label === "マージ済み")).toHaveLength(10);
   });
 });
+
+describe("the dashboard within the rate limit", () => {
+  it("reviews the newest pulls the remaining count allows and shows the rest 状態未取得", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    document.body.innerHTML = PAGE;
+    const open = Array.from({ length: 150 }, (_, index) => ({
+      ...pull(index + 1, "ada", `Pull ${index + 1}`, false),
+      updated_at: minute((index * 37) % 150),
+    }));
+    let remaining = 60;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = urlOf(input);
+      remaining -= 1;
+      const headers = rateHeaders(remaining);
+      if (url.includes("state=open") && url.includes("page=2")) {
+        return json(open.slice(100), 200, headers);
+      }
+      if (url.includes("state=open")) {
+        return json(open.slice(0, 100), 200, { ...headers, Link: `<${url}&page=2>; rel="next"` });
+      }
+      return json([], 200, headers);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await import("./main.ts");
+    await show("expressjs/express");
+
+    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(59 + 1);
+    expect(required<HTMLParagraphElement>("#rate-limit").textContent).toBe(rateLine(4));
+    expect(messageText()).toBe("");
+    expect(summaryTotal()).toBe("合計 150件");
+    expect(summaryStatusLabels()).toEqual(["レビュー待ち", "要修正", "合格", "マージ済み", "状態未取得"]);
+    expect(summaryStatusCounts()).toEqual(["53件", "0件", "0件", "0件", "97件"]);
+    const newest = [...open]
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+      .map((item) => String(item.number));
+    const labels = rowLabelsByNumber();
+    expect(newest.slice(0, 53).map((number) => labels[number])).toEqual(
+      Array.from({ length: 53 }, () => "レビュー待ち"),
+    );
+    expect(newest.slice(53).map((number) => labels[number])).toEqual(
+      Array.from({ length: 97 }, () => "状態未取得"),
+    );
+  });
+
+  it("keeps the statuses it got after a review 403 and says the rest are 状態未取得", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    document.body.innerHTML = PAGE;
+    const open = Array.from({ length: 8 }, (_, index) => ({
+      ...pull(index + 1, "ada", `Pull ${index + 1}`, false),
+      updated_at: minute(index),
+    }));
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = urlOf(input);
+      if (url.includes("/pulls/8/reviews")) {
+        return json({ message: "API rate limit exceeded" }, 403, rateHeaders(0));
+      }
+      if (url.includes("/reviews")) return json([review("gus", "APPROVED")]);
+      if (url.includes("state=closed")) return json([], 200, rateHeaders(48));
+      if (url.includes("state=open")) return json(open, 200, rateHeaders(49));
+      throw new Error(`unexpected ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await import("./main.ts");
+    await show("expressjs/express");
+
+    expect(messageText()).toBe(
+      "GitHub API の呼び出し上限に達しました。取得できた状態だけを表示し、残りは状態未取得です。",
+    );
+    expect(required<HTMLParagraphElement>("#message").dataset.kind).toBe("rate_limit");
+    expect(rowLabelsByNumber()).toEqual({
+      1: "状態未取得",
+      2: "状態未取得",
+      3: "状態未取得",
+      4: "状態未取得",
+      5: "合格",
+      6: "合格",
+      7: "合格",
+      8: "状態未取得",
+    });
+    const reviewCalls = fetchMock.mock.calls.filter((call) => urlOf(call[0]).includes("/reviews"));
+    expect(reviewCalls).toHaveLength(4);
+    expect(required<HTMLParagraphElement>("#rate-limit").textContent).toBe(rateLine(0));
+  });
+
+  it("keeps the rows and the rate line when a list hits the limit, and clears the line for another repository", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    document.body.innerHTML = PAGE;
+    let remaining = 60;
+    let openListLimited = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = urlOf(input);
+        remaining -= 1;
+        const headers = rateHeaders(remaining);
+        if (url.includes("octocat/missing")) return json({ message: "Not Found" }, 404, headers);
+        if (url.includes("/reviews")) return json([review("gus", "APPROVED")], 200, headers);
+        if (url.includes("state=closed")) return json(mergedPulls, 200, headers);
+        if (url.includes("state=open") && openListLimited) {
+          return json({ message: "API rate limit exceeded" }, 403, rateHeaders(0));
+        }
+        if (url.includes("state=open")) return json(openPulls.slice(0, 2), 200, headers);
+        throw new Error(`unexpected ${url}`);
+      }),
+    );
+
+    await import("./main.ts");
+    await show("ljharb/qs");
+    expect(required<HTMLParagraphElement>("#rate-limit").textContent).toBe(rateLine(56));
+    const rowsBefore = rowLabels();
+    expect(rowsBefore).toHaveLength(12);
+
+    openListLimited = true;
+    refreshButton().click();
+    await until(() => messageText().includes("レート制限"));
+    expect(required<HTMLParagraphElement>("#rate-limit").textContent).toBe(rateLine(56));
+    expect(rowLabels()).toEqual(rowsBefore);
+
+    required<HTMLInputElement>("#repository").value = "octocat/missing";
+    required<HTMLFormElement>("#repo-form").dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+    await until(() => messageText().includes("見つかりません"));
+    expect(required<HTMLParagraphElement>("#rate-limit").textContent).toBe("");
+    expect(required<HTMLParagraphElement>("#updated-at").textContent).toBe("");
+  });
+
+  it("reloads a small repository at 30 minutes and an unfinished one at the reset", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    document.body.innerHTML = PAGE;
+    let resetSeconds = Math.floor((Date.now() + 50 * 60 * 1000) / 1000);
+    const headers = (remaining: number) => ({
+      "x-ratelimit-limit": "60",
+      "x-ratelimit-remaining": String(remaining),
+      "x-ratelimit-reset": String(resetSeconds),
+    });
+    let limited = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = urlOf(input);
+        if (limited && url.includes("state=open")) {
+          return json(
+            Array.from({ length: 8 }, (_, index) => ({
+              ...pull(index + 1, "ada", `Pull ${index + 1}`, false),
+              updated_at: minute(index),
+            })),
+            200,
+            headers(6),
+          );
+        }
+        if (limited && url.includes("state=closed")) return json([], 200, headers(5));
+        if (url.includes("/reviews")) return json([review("gus", "APPROVED")], 200, headers(40));
+        if (url.includes("state=closed")) return json(mergedPulls, 200, headers(49));
+        if (url.includes("state=open")) return json(openPulls.slice(0, 2), 200, headers(50));
+        throw new Error(`unexpected ${url}`);
+      }),
+    );
+
+    await import("./main.ts");
+    await show("ljharb/qs");
+    expect(rowLabels().every((label) => label !== "状態未取得")).toBe(true);
+    const knownLoads = openListLoads();
+    await vi.advanceTimersByTimeAsync(REFRESH_INTERVAL_MS - 1);
+    expect(openListLoads()).toBe(knownLoads);
+    await vi.advanceTimersByTimeAsync(1);
+    await until(() => openListLoads() > knownLoads && !refreshButton().disabled);
+
+    limited = true;
+    resetSeconds = Math.floor((Date.now() + 50 * 60 * 1000) / 1000);
+    required<HTMLInputElement>("#repository").value = "octocat/Hello-World";
+    required<HTMLFormElement>("#repo-form").dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+    await until(() => summaryTotal() === "合計 8件");
+    expect(rowLabels()).toContain("状態未取得");
+    const unfinishedLoads = openListLoads();
+    await vi.advanceTimersByTimeAsync(REFRESH_INTERVAL_MS);
+    expect(openListLoads()).toBe(unfinishedLoads);
+    await vi.advanceTimersByTimeAsync(20 * 60 * 1000);
+    await until(() => openListLoads() > unfinishedLoads);
+  });
+});
+
+function rowLabelsByNumber(): Record<string, string> {
+  return Object.fromEntries(
+    [...document.querySelectorAll<HTMLElement>(".pr-row")].map((row) => [
+      row.dataset.number ?? "",
+      row.querySelector(".pr-status-label")?.textContent ?? "",
+    ]),
+  );
+}
 
 function messageText(): string {
   return document.querySelector("#message")?.textContent ?? "";

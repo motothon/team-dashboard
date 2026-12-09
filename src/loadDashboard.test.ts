@@ -210,17 +210,25 @@ describe("loadDashboardPullRequests", () => {
   });
 
   it("returns the rows when a review hits the rate limit", async () => {
+    const nextHeaders = rateCounter(10);
     stubFetch((url) => {
-      if (url.includes("/reviews")) return json({ message: "API rate limit exceeded" }, 403);
-      if (url.includes("state=closed")) {
-        return json([pull({ number: 9, state: "closed", merged_at: "2026-12-08T00:00:00Z" })]);
+      if (url.includes("/reviews")) {
+        return json({ message: "API rate limit exceeded" }, 403, rateCounter(1)());
       }
-      return json([pull()]);
+      if (url.includes("state=closed")) {
+        return json(
+          [pull({ number: 9, state: "closed", merged_at: "2026-12-08T00:00:00Z" })],
+          200,
+          nextHeaders(),
+        );
+      }
+      return json([pull()], 200, nextHeaders());
     });
 
     const load = await loadDashboardPullRequests("octocat/Hello-World");
 
     expect(load.hitRateLimit).toBe(true);
+    expect(load.rateLimit).toEqual({ limit: 60, remaining: 0, resetAtMs: RESET_SECONDS * 1000 });
     expect(statuses(load)).toEqual([
       [7, "unfetched"],
       [9, "merged"],

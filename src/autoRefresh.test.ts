@@ -7,6 +7,7 @@ import {
   estimateRequestsPerLoad,
   formatLocalTimestamp,
   REFRESH_INTERVAL_MS,
+  refreshDelayMs,
   refreshIntervalMs,
   type RefreshOutcome,
 } from "./autoRefresh.ts";
@@ -105,6 +106,36 @@ describe("estimateRequestsPerLoad", () => {
     expect(refreshIntervalMs(100)).toBe((103 * 60 * 60 * 1000) / AUTOMATIC_REQUEST_BUDGET);
     expect(refreshIntervalMs(101)).toBe((105 * 60 * 60 * 1000) / AUTOMATIC_REQUEST_BUDGET);
     expect(refreshIntervalMs(101)).toBeGreaterThan(refreshIntervalMs(100));
+  });
+});
+
+describe("refreshDelayMs", () => {
+  it("waits out the reset while statuses are unfetched, and 30 minutes when the load is complete", () => {
+    const now = 1_700_000_000_000;
+    expect(
+      refreshDelayMs({
+        requestCount: 4,
+        hasUnfetched: false,
+        resetAtMs: now + 50 * 60 * 1000,
+        nowMs: now,
+      }),
+    ).toBe(REFRESH_INTERVAL_MS);
+    expect(
+      refreshDelayMs({
+        requestCount: 40,
+        hasUnfetched: true,
+        resetAtMs: now + 50 * 60 * 1000,
+        nowMs: now,
+      }),
+    ).toBe(50 * 60 * 1000);
+    expect(
+      refreshDelayMs({
+        requestCount: 40,
+        hasUnfetched: true,
+        resetAtMs: now + 10 * 60 * 1000,
+        nowMs: now,
+      }),
+    ).toBe(REFRESH_INTERVAL_MS);
   });
 });
 
