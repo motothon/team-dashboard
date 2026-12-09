@@ -22,6 +22,10 @@ const comments = {
   },
 };
 
+const keptFromEslintRecommended = Object.fromEntries(
+  Object.entries(eslintRecommended.rules).filter(([, severity]) => severity !== "off" && severity !== 0),
+);
+
 export default [
   {
     ignores: [
@@ -52,16 +56,20 @@ export default [
       ".cursor/skills/verify-team-dashboard/**/*.mjs",
     ],
     languageOptions: {
-      ecmaVersion: "latest",
-      sourceType: "module",
+      ...base.languageOptions,
       globals: {
         ...globals.node,
         ...globals.browser,
       },
     },
-    ...comments,
+    plugins: {
+      ...base.plugins,
+      ...comments.plugins,
+    },
     rules: {
       ...js.configs.recommended.rules,
+      ...keptFromEslintRecommended,
+      ...recommended.rules,
       ...comments.rules,
     },
   },
