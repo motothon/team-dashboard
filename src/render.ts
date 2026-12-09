@@ -67,6 +67,10 @@ export function renderPullRequestList(
 
 function renderSummary(pullRequests: readonly PullRequest[], closedList: ClosedList): HTMLElement {
   const summary = summarizePullRequests(pullRequests, listedStatusOf, REVIEW_STATUSES);
+  const countsUnfetched =
+    closedList === "unfetched" &&
+    pullRequests.length > 0 &&
+    pullRequests.every((pullRequest) => listedStatusOf(pullRequest) === "unfetched");
   const section = document.createElement("section");
   section.className = "pr-summary";
 
@@ -85,7 +89,12 @@ function renderSummary(pullRequests: readonly PullRequest[], closedList: ClosedL
       "状態",
       summary.byStatus.map((item) => ({
         label: listedStatusLabel(item.status),
-        count: item.status === "merged" && closedList === "unfetched" ? null : item.count,
+        count:
+          closedList === "unfetched" &&
+          item.status !== "unfetched" &&
+          (item.status === "merged" || countsUnfetched)
+            ? null
+            : item.count,
       })),
     ),
     renderSummaryGroup(
@@ -171,11 +180,14 @@ function renderRow(pullRequest: PullRequest): HTMLTableRowElement {
 }
 
 const NO_MATCH_MESSAGE = "該当するプルリクエストはありません。";
+const MERGED_UNFETCHED_MESSAGE = "マージ済みは未取得です。";
 
 function noMatch(): HTMLParagraphElement {
   const paragraph = document.createElement("p");
   paragraph.className = "pr-filter-empty";
-  paragraph.textContent = NO_MATCH_MESSAGE;
+  const mergedUnfetched =
+    sourceClosedList() === "unfetched" && filterCriteria().status === "merged";
+  paragraph.textContent = mergedUnfetched ? MERGED_UNFETCHED_MESSAGE : NO_MATCH_MESSAGE;
   return paragraph;
 }
 

@@ -122,12 +122,18 @@ describe("renderPullRequestList when the closed list was not fetched", () => {
     const open = [row(1, "ada", null), row(2, "bea", null)];
     renderPullRequestList(open, list(), "unfetched");
     expect(summaryStatuses()).toEqual([
-      ["レビュー待ち", "0件"],
-      ["要修正", "0件"],
-      ["合格", "0件"],
+      ["レビュー待ち", "未取得"],
+      ["要修正", "未取得"],
+      ["合格", "未取得"],
       ["マージ済み", "未取得"],
       ["状態未取得", "2件"],
     ]);
+    expect(summaryTotal()).toBe("合計 2件");
+
+    setFilterCriteria({ status: "merged", author: null });
+    draw(sourcePullRequests());
+    expect(document.querySelector(".pr-filter-empty")?.textContent).toBe("マージ済みは未取得です。");
+    expect(summaryStatuses()).toContainEqual(["レビュー待ち", "未取得"]);
 
     setFilterCriteria({ status: null, author: "ada" });
     draw(sourcePullRequests());

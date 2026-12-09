@@ -655,6 +655,24 @@ describe("loadDashboardPullRequests review cache", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("rejects before the closed list on a refresh even when the saved map is empty", async () => {
+    const fetchMock = stubFetch((url) => {
+      if (url.includes("state=open")) {
+        return json([pull({ number: 1 }), pull({ number: 2 })], 200, rateCounter(1)());
+      }
+      return json({ message: "API rate limit exceeded" }, 403, rateCounter(0)());
+    });
+
+    const error = await loadDashboardPullRequests("octocat/Hello-World", {
+      hasDisplayedList: true,
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(GitHubRequestError);
+    expect(error).toMatchObject({ kind: "rate_limit" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("state=open");
+  });
+
   it("refetches stored entries it cannot use", async () => {
     const open = [1, 2, 3, 4, 5].map((number) => pull({ number }));
     const fetchMock = stubFetch((url) => {
