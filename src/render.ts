@@ -1,9 +1,14 @@
+import { reviewStatusLabel, reviewStatusOf, type ReviewStatus } from "./reviewStatus.ts";
 import { summarizePullRequests } from "./summary.ts";
-import { listStatus, type ListStatus } from "./status.ts";
 import type { PullRequest } from "./types.ts";
 
-/** Shown even at zero. Keep this list in step with the keys `listStatus` returns. */
-const SUMMARY_STATUSES: readonly ListStatus[] = ["open", "draft"];
+/** Shown even at zero, in the same order as the list legend. */
+const SUMMARY_STATUSES: readonly ReviewStatus[] = [
+  "awaiting_review",
+  "changes_requested",
+  "approved",
+  "merged",
+];
 
 /**
  * The only draw entry point. Pass the full fetched list: the summary counts
@@ -38,7 +43,7 @@ export function renderPullRequestList(
 }
 
 function renderSummary(pullRequests: readonly PullRequest[]): HTMLElement {
-  const summary = summarizePullRequests(pullRequests, listStatus, SUMMARY_STATUSES);
+  const summary = summarizePullRequests(pullRequests, reviewStatusOf, SUMMARY_STATUSES);
   const section = document.createElement("section");
   section.className = "pr-summary";
 
@@ -55,7 +60,10 @@ function renderSummary(pullRequests: readonly PullRequest[]): HTMLElement {
     total,
     renderSummaryGroup(
       "状態",
-      summary.byStatus.map((item) => ({ label: item.status, count: item.count })),
+      summary.byStatus.map((item) => ({
+        label: reviewStatusLabel(item.status),
+        count: item.count,
+      })),
     ),
     renderSummaryGroup(
       "作成者",
@@ -105,10 +113,11 @@ function renderSummaryGroup(
 }
 
 function renderRow(pullRequest: PullRequest): HTMLTableRowElement {
+  const status = reviewStatusOf(pullRequest);
   const row = document.createElement("tr");
   row.className = "pr-row";
   row.dataset.number = String(pullRequest.number);
-  row.dataset.status = listStatus(pullRequest);
+  row.dataset.status = status;
 
   const title = document.createElement("a");
   title.className = "pr-title";
@@ -124,9 +133,14 @@ function renderRow(pullRequest: PullRequest): HTMLTableRowElement {
   authorCell.className = "pr-author";
   authorCell.textContent = pullRequest.author;
 
+  const label = document.createElement("span");
+  label.className = "pr-status-label";
+  label.dataset.status = status;
+  label.textContent = reviewStatusLabel(status);
+
   const statusCell = document.createElement("td");
   statusCell.className = "pr-status";
-  statusCell.textContent = listStatus(pullRequest);
+  statusCell.append(label);
 
   row.append(titleCell, authorCell, statusCell);
   return row;

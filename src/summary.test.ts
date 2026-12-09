@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { reviewStatusOf } from "./reviewStatus.ts";
 import { listStatus } from "./status.ts";
 import { summarizePullRequests } from "./summary.ts";
 import type { PullRequest } from "./types.ts";
@@ -99,6 +100,45 @@ describe("summarizePullRequests", () => {
       { author: "zoe", count: 1 },
     ]);
     expect(summary.byAuthor.reduce((sum, item) => sum + item.count, 0)).toBe(rows.length);
+  });
+
+  it("counts the four review statuses, including a status with no rows", () => {
+    const rows = [
+      pullRequest({ number: 1 }),
+      {
+        ...pullRequest({ number: 2 }),
+        reviews: [
+          { id: 1, reviewer: "ada", state: "APPROVED", submittedAt: "2026-12-02T00:00:00Z" },
+        ],
+      },
+      {
+        ...pullRequest({ number: 3 }),
+        reviews: [
+          {
+            id: 2,
+            reviewer: "bea",
+            state: "CHANGES_REQUESTED",
+            submittedAt: "2026-12-02T00:00:00Z",
+          },
+        ],
+      },
+      pullRequest({ number: 4, merged: true, state: "closed" }),
+    ];
+
+    const summary = summarizePullRequests(rows, reviewStatusOf, [
+      "awaiting_review",
+      "changes_requested",
+      "approved",
+      "merged",
+    ]);
+
+    expect(summary.byStatus).toEqual([
+      { status: "awaiting_review", count: 1 },
+      { status: "changes_requested", count: 1 },
+      { status: "approved", count: 1 },
+      { status: "merged", count: 1 },
+    ]);
+    expect(summary.total).toBe(4);
   });
 
   it("returns zeros and no authors when there are no pull requests", () => {
