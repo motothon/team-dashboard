@@ -52,6 +52,17 @@ if [[ -z "$port" ]]; then
   ')"
 fi
 
+if ! node --input-type=module -e '
+  import net from "node:net";
+  const port = Number(process.argv[1]);
+  const server = net.createServer();
+  server.once("error", () => process.exit(1));
+  server.listen(port, "127.0.0.1", () => server.close(() => process.exit(0)));
+' "$port"; then
+  echo "port $port is in use" >&2
+  exit 1
+fi
+
 cd "$root"
 npm run build >"$run_dir/build.log" 2>&1
 
@@ -60,17 +71,26 @@ started_pid=$!
 node "$skill_dir/lib/proc.mjs" write-identity "$run_dir" "$started_pid"
 wrote_identity=1
 
+deadline=$((SECONDS + 15))
 ready=0
-for _ in $(seq 1 30); do
-  if ! kill -0 "$started_pid" 2>/dev/null; then
+while (( SECONDS < deadline )); do
+  if ! node "$skill_dir/lib/proc.mjs" alive "$started_pid"; then
     echo "preview exited" >&2
     exit 1
   fi
-  if curl -sf -o /dev/null "http://127.0.0.1:${port}/"; then
-    ready=1
+  remaining=$((deadline - SECONDS))
+  if (( remaining < 1 )); then
     break
   fi
-  sleep 0.5
+  if curl -sf --max-time "$remaining" -o /dev/null "http://127.0.0.1:${port}/"; then
+    if node "$skill_dir/lib/proc.mjs" alive "$started_pid"; then
+      ready=1
+      break
+    fi
+    echo "preview exited" >&2
+    exit 1
+  fi
+  sleep 0.2
 done
 
 if [[ "$ready" -ne 1 ]]; then

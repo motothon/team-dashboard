@@ -20,6 +20,7 @@ import {
   judgeC21,
   verdictOf,
 } from "../lib/checks.mjs";
+import { describe, isLive } from "../lib/proc.mjs";
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const policy = JSON.parse(readFileSync(path.join(skillRoot, "lib", "policy.json"), "utf8"));
@@ -105,51 +106,81 @@ const repoRoot = path.resolve(skillRoot, "../../..");
 const runDir = path.join(repoRoot, "verification-artifacts", ".run");
 const launchScript = path.join(skillRoot, "scripts", "launch.sh");
 const teardownScript = path.join(skillRoot, "scripts", "teardown.sh");
+const pidPath = path.join(runDir, "server.pid");
+const identityPath = path.join(runDir, "server.identity");
 mkdirSync(runDir, { recursive: true });
-const savedPid = readMaybe(path.join(runDir, "server.pid"));
-const savedIdentity = readMaybe(path.join(runDir, "server.identity"));
+const savedPid = readMaybe(pidPath);
+const savedIdentity = readMaybe(identityPath);
+const children = [];
 
-const taken = await occupy();
-const launchOccupied = runBash(launchScript, ["--port", String(taken.port)]);
-const takenAlive = alive(taken.pid) && (await portOpen(taken.port));
-taken.child.kill("SIGTERM");
-expect("port-taken launch fails", launchOccupied.status !== 0);
-expect("port-taken stranger lives", takenAlive);
-expect("port-taken pid file", !pidFileIs(taken.pid));
+try {
+  rmSync(pidPath, { force: true });
+  rmSync(identityPath, { force: true });
+  const launchSrc = readFileSync(launchScript, "utf8");
+  expect("curl max-time", /curl\b[^\n]*--max-time/.test(launchSrc));
 
-const canary = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
-await new Promise((resolve) => canary.once("spawn", resolve));
-writeFileSync(path.join(runDir, "server.pid"), `${canary.pid}\n`);
-rmSync(path.join(runDir, "server.identity"), { force: true });
-const teardownStranger = runBash(teardownScript, []);
-expect("stranger teardown status", teardownStranger.status === 0);
-expect("stranger lives", alive(canary.pid));
+  const http200 = await serve(200);
+  children.push(http200.child);
+  const launch200 = runBash(launchScript, ["--port", String(http200.port)]);
+  expect("http200 status", launch200.status !== 0);
+  expect("http200 stdout", launch200.stdout.trim() === "");
+  expect("http200 no pid", readMaybe(pidPath) == null);
+  expect("http200 no identity", readMaybe(identityPath) == null);
+  expect("http200 stranger", isLive(http200.pid));
 
-for (const bad of ["0", "-1", "nope"]) {
-  writeFileSync(path.join(runDir, "server.pid"), `${bad}\n`);
-  const result = runBash(teardownScript, []);
-  expect(`bad pid ${bad} status`, result.status === 0);
-  expect(`bad pid ${bad} canary`, alive(canary.pid));
+  const http404 = await serve(404);
+  children.push(http404.child);
+  const launch404 = runBash(launchScript, ["--port", String(http404.port)]);
+  expect("http404 status", launch404.status === 1);
+  expect("http404 stdout", launch404.stdout.trim() === "");
+  expect("http404 stranger", isLive(http404.pid));
+
+  const hole = await blackhole();
+  children.push(hole.child);
+  const holeStarted = Date.now();
+  const launchHole = runBash(launchScript, ["--port", String(hole.port)]);
+  expect("blackhole status", launchHole.status !== 0);
+  expect("blackhole time", Date.now() - holeStarted < 15000);
+  expect("blackhole stdout", launchHole.stdout.trim() === "");
+  expect("blackhole stranger", isLive(hole.pid));
+
+  const canary = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  children.push(canary);
+  await waitFor(() => Promise.resolve(isLive(canary.pid)));
+  const snapshot = describe(canary.pid);
+  writeIdentity(canary.pid, { starttime: "1", cmdline: snapshot.cmdline });
+  expect("starttime mismatch", runBash(teardownScript, []).status === 0 && isLive(canary.pid));
+  writeIdentity(canary.pid, { starttime: snapshot.starttime, cmdline: Buffer.from("nope").toString("base64") });
+  expect("cmdline mismatch", runBash(teardownScript, []).status === 0 && isLive(canary.pid));
+
+  rmSync(identityPath, { force: true });
+  writeFileSync(pidPath, `${canary.pid}\n`);
+  expect("stranger without identity", runBash(teardownScript, []).status === 0 && isLive(canary.pid));
+
+  for (const bad of ["0", "-1", "nope"]) {
+    writeFileSync(pidPath, `${bad}\n`);
+    expect(`bad pid ${bad}`, runBash(teardownScript, []).status === 0 && isLive(canary.pid));
+  }
+
+  const hidden = await listen(0);
+  await new Promise((resolve) => hidden.server.close(resolve));
+  const fakeBin = mkdtempSync(path.join(os.tmpdir(), "verify-curl-"));
+  writeFileSync(path.join(fakeBin, "curl"), "#!/bin/sh\nexit 1\n");
+  chmodSync(path.join(fakeBin, "curl"), 0o755);
+  const launchBroken = runBash(launchScript, ["--port", String(hidden.port)], {
+    PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
+  });
+  expect("mid-fail launch status", launchBroken.status !== 0);
+  expect("mid-fail port free", await waitFor(() => portFree(hidden.port)));
+  expect("mid-fail no vite", !cmdlineHas(hidden.port));
+  rmSync(fakeBin, { recursive: true, force: true });
+} finally {
+  for (const child of children) child.kill("SIGTERM");
+  if (savedPid == null) rmSync(pidPath, { force: true });
+  else writeFileSync(pidPath, savedPid);
+  if (savedIdentity == null) rmSync(identityPath, { force: true });
+  else writeFileSync(identityPath, savedIdentity);
 }
-canary.kill("SIGTERM");
-
-const hidden = await listen(0);
-hidden.server.close();
-const fakeBin = mkdtempSync(path.join(os.tmpdir(), "verify-curl-"));
-writeFileSync(path.join(fakeBin, "curl"), "#!/bin/sh\nexit 1\n");
-chmodSync(path.join(fakeBin, "curl"), 0o755);
-const launchBroken = runBash(launchScript, ["--port", String(hidden.port)], {
-  PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
-});
-expect("mid-fail launch status", launchBroken.status !== 0);
-expect("mid-fail port free", await waitFor(() => portFree(hidden.port)));
-expect("mid-fail no vite", !cmdlineHas(hidden.port));
-rmSync(fakeBin, { recursive: true, force: true });
-
-if (savedPid == null) rmSync(path.join(runDir, "server.pid"), { force: true });
-else writeFileSync(path.join(runDir, "server.pid"), savedPid);
-if (savedIdentity == null) rmSync(path.join(runDir, "server.identity"), { force: true });
-else writeFileSync(path.join(runDir, "server.identity"), savedIdentity);
 
 if (failures.length > 0) {
   console.error(failures.join("\n"));
@@ -176,15 +207,6 @@ function runBash(script, args, env) {
     env: { ...process.env, ...env },
     timeout: 90_000,
   });
-}
-
-function alive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function listen(port) {
@@ -241,16 +263,40 @@ function cmdlineHas(port) {
   return false;
 }
 
-async function occupy() {
+async function serve(statusCode) {
   const probe = await listen(0);
   const port = probe.port;
   await new Promise((resolve) => probe.server.close(resolve));
-  const child = spawn(process.execPath, ["-e", `const net=require("net"); net.createServer().listen(${port},"127.0.0.1"); setInterval(()=>{},1000);`], {
+  const child = spawn(process.execPath, ["-e", `const http=require("http"); http.createServer((req,res)=>{res.writeHead(${statusCode}); res.end("x");}).listen(${port},"127.0.0.1"); setInterval(()=>{},1000);`], {
+    stdio: "ignore",
+  });
+  const opened = await waitFor(async () => {
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/`);
+      return response.status === statusCode;
+    } catch {
+      return false;
+    }
+  });
+  if (!opened) throw new Error(`status ${statusCode} did not start`);
+  return { child, pid: child.pid, port };
+}
+
+async function blackhole() {
+  const probe = await listen(0);
+  const port = probe.port;
+  await new Promise((resolve) => probe.server.close(resolve));
+  const child = spawn(process.execPath, ["-e", `const net=require("net"); net.createServer((socket)=>{socket.on("error",()=>{});}).listen(${port},"127.0.0.1"); setInterval(()=>{},1000);`], {
     stdio: "ignore",
   });
   const opened = await waitFor(() => portOpen(port));
-  if (!opened) throw new Error(`could not occupy ${port}`);
+  if (!opened) throw new Error("blackhole did not start");
   return { child, pid: child.pid, port };
+}
+
+function writeIdentity(pid, fields) {
+  writeFileSync(pidPath, `${pid}\n`);
+  writeFileSync(identityPath, `${JSON.stringify({ pid: String(pid), ...fields })}\n`);
 }
 
 async function waitFor(check) {

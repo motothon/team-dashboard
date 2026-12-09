@@ -12,7 +12,7 @@ root="$(cd "$skill_dir/../../.." && pwd)"
 export VERIFY_SKILL="$skill_dir"
 export VERIFY_ROOT="$root"
 missing=""
-for cmd in node npm curl git; do
+for cmd in node npm curl git rg; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     missing="${missing}${cmd} "
   fi
@@ -28,6 +28,7 @@ const skill = process.env.VERIFY_SKILL;
 const root = process.env.VERIFY_ROOT;
 const chrome = process.env.CHROME_PATH || "/usr/bin/google-chrome";
 const problems = [];
+if (process.platform !== "linux") problems.push("Linux 以外では /proc が使えず動かない");
 for (const cmd of (process.env.VERIFY_MISSING_COMMANDS || "").trim().split(/\s+/).filter(Boolean)) {
   problems.push(`コマンドがない: ${cmd}`);
 }

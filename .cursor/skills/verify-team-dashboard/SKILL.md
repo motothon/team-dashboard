@@ -5,7 +5,7 @@ description: "team-dashboard の画面を puppeteer-core で動かし、静的�
 
 # verify-team-dashboard
 
-検証の実行と証拠の保存だけを行う。合否の最終判断と報告は検証botが行う。トークンは使わない。`Authorization` ヘッダが付いたリクエストが出たら fail にする。
+検証の実行と証拠の保存だけを行う。合否の最終判断と報告は検証botが行う。トークンは使わない。`Authorization` ヘッダが付いたリクエストが出たら fail にする。このスキルは Linux 専用で、プロセスの生死は `/proc/<pid>/stat` で見る。zombie（状態 Z）は死んでいる。Linux 以外では doctor が終了コード 2 になる。
 
 ## Launch
 
@@ -18,13 +18,13 @@ npm ci
 ./scripts/run.sh --suite all
 ```
 
-`run.sh` が build のあと `node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --strictPort` を起動する。ポートは 4813 から空いているものを使う。指定したポートが使用中なら vite は失敗し、そのポートの別プロセスは pid にしない。`http://127.0.0.1:<port>/` が 200 を返すまで最大 15 秒待つ。`verification-artifacts/.run/server.pid` には、この実行が起動したプロセスの PID を書く。
+`run.sh` が build のあと `node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --strictPort` を起動する。ポートは 4813 から空いているものを使う。起動前にそのポートへ bind できることを確かめる。使用中なら終了コードは 0 以外で、ポート番号は出さず、pid ファイルも残さない。準備完了の確認は最大 15 秒で、`curl --max-time` を使う。HTTP 200 のあとも、起動した PID が `/proc` 上で zombie でないときだけ成功する。`verification-artifacts/.run/server.pid` には、この実行が起動したプロセスの PID を書く。
 
 準備ができた画面には `#repository` と `#submit` がある。`owner/repo` を入れて「表示」を押すと一覧が出る。
 
 ## Doctor
 
-`./scripts/doctor.sh` は読み取り専用。Node 22 以上、リポジトリとスキルの `node_modules`、Chrome、空きポート、`https://api.github.com/rate_limit` の core 残量を見る。外部コマンドは `node`、`npm`、`curl`、`git`。どれか無ければ終了コード 2。`/rate_limit` は API の枠を消費しない。`--json` で JSON を出す。終了コードは 0（健康）または 2（不健康）。
+`./scripts/doctor.sh` は読み取り専用。Node 22 以上、リポジトリとスキルの `node_modules`、Chrome、空きポート、`https://api.github.com/rate_limit` の core 残量を見る。外部コマンドは `node`、`npm`、`curl`、`git`、`rg`。どれか無ければ終了コード 2。`/rate_limit` は API の枠を消費しない。`--json` で JSON を出す。終了コードは 0（健康）または 2（不健康）。
 
 残量が 30 以上なら qs と team-dashboard、20 以上 30 未満なら team-dashboard だけ、20 未満なら実データは skipped にする。`--real skip` は実 API を呼ばない。`--real force` は残量に関係なく両方呼ぶ。
 

@@ -45,10 +45,13 @@ function children(pid) {
   return kids;
 }
 
-function alive(pid) {
+export function isLive(pid) {
+  const id = String(pid).trim();
+  if (!isPositiveInt(id)) return false;
   try {
-    process.kill(Number(pid), 0);
-    return true;
+    const stat = readFileSync(`/proc/${id}/stat`, "utf8");
+    const state = stat.slice(stat.lastIndexOf(")") + 1).trim().split(/\s+/)[0];
+    return state !== "Z" && state !== "X" && state !== "";
   } catch {
     return false;
   }
@@ -64,10 +67,10 @@ export function killTree(pid) {
     return;
   }
   const deadline = Date.now() + 2000;
-  while (Date.now() < deadline && alive(id)) {
+  while (Date.now() < deadline && isLive(id)) {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
   }
-  if (!alive(id)) return;
+  if (!isLive(id)) return;
   for (const child of children(id)) {
     if (isPositiveInt(child)) {
       try {
@@ -128,4 +131,5 @@ if (isMain) {
   if (command === "write-identity") writeIdentity(process.argv[3], process.argv[4]);
   else if (command === "kill-tree") killTree(process.argv[3]);
   else if (command === "teardown") teardown(process.argv[3]);
+  else if (command === "alive") process.exit(isLive(process.argv[3]) ? 0 : 1);
 }
