@@ -90,7 +90,37 @@ function nextPageUrl(link: string | null): string | null {
   return match?.[1] ?? null;
 }
 
-async function fetchPage(url: string): Promise<{ items: unknown[]; next: string | null }> {
+export type RateLimit = { limit: number; remaining: number; resetAtMs: number };
+
+/**
+ * One load's requests. Every request adds to `requestCount` and keeps the latest
+ * rate-limit headers, even on an error. `fetchPullRequestReviews` starts no page
+ * once `requestCount` reaches `maxRequests`, and a 403 or 429 sets that to 0.
+ */
+export type RateLimitLog = {
+  requestCount: number;
+  rateLimit: RateLimit | null;
+  maxRequests: number;
+};
+
+function readRateLimit(headers: Headers): RateLimit | null {
+  const limit = headerCount(headers, "x-ratelimit-limit");
+  const remaining = headerCount(headers, "x-ratelimit-remaining");
+  const resetSeconds = headerCount(headers, "x-ratelimit-reset");
+  if (limit === null || remaining === null || resetSeconds === null) return null;
+  return { limit, remaining, resetAtMs: resetSeconds * 1000 };
+}
+
+function headerCount(headers: Headers, name: string): number | null {
+  const value = headers.get(name)?.trim();
+  return value && /^\d+$/.test(value) ? Number(value) : null;
+}
+
+async function fetchPage(
+  url: string,
+  log?: RateLimitLog,
+): Promise<{ items: unknown[]; next: string | null }> {
+  if (log) log.requestCount += 1;
   let response: Response;
   try {
     response = await fetch(url, {
@@ -103,8 +133,10 @@ async function fetchPage(url: string): Promise<{ items: unknown[]; next: string 
     throw new GitHubRequestError("unavailable");
   }
 
+  if (log) log.rateLimit = readRateLimit(response.headers) ?? log.rateLimit;
   if (response.status === 404) throw new GitHubRequestError("not_found", 404);
   if (response.status === 403 || response.status === 429) {
+    if (log) log.maxRequests = 0;
     throw new GitHubRequestError("rate_limit", response.status);
   }
   if (!response.ok) throw new GitHubRequestError("unavailable", response.status);
@@ -121,7 +153,10 @@ async function fetchPage(url: string): Promise<{ items: unknown[]; next: string 
 }
 
 /** Load open pull requests for `owner/repo`. Rendering stays outside this function. */
-export async function fetchOpenPullRequests(repository: string): Promise<PullRequest[]> {
+export async function fetchOpenPullRequests(
+  repository: string,
+  log?: RateLimitLog,
+): Promise<PullRequest[]> {
   const { owner, repo } = parseRepository(repository);
   const pulls: PullRequest[] = [];
   const seen = new Set<string>();
@@ -131,7 +166,7 @@ export async function fetchOpenPullRequests(repository: string): Promise<PullReq
   for (let page = 0; url && page < MAX_PAGES; page += 1) {
     if (seen.has(url)) break;
     seen.add(url);
-    const result = await fetchPage(url);
+    const result = await fetchPage(url, log);
     for (const item of result.items) pulls.push(toPullRequest(item));
     url = result.next;
   }
@@ -145,7 +180,10 @@ const MERGED_MAX_PAGES = 2;
 /** Reviews are oldest-first. Follow a few pages so a later approval is not stuck on page 2. */
 const REVIEW_MAX_PAGES = 3;
 
-export async function fetchRecentMergedPullRequests(repository: string): Promise<PullRequest[]> {
+export async function fetchRecentMergedPullRequests(
+  repository: string,
+  log?: RateLimitLog,
+): Promise<PullRequest[]> {
   const { owner, repo } = parseRepository(repository);
   const merged: PullRequest[] = [];
   const seen = new Set<string>();
@@ -155,7 +193,7 @@ export async function fetchRecentMergedPullRequests(repository: string): Promise
   for (let page = 0; url && page < MERGED_MAX_PAGES && merged.length < RECENT_MERGED_LIMIT; page += 1) {
     if (seen.has(url)) break;
     seen.add(url);
-    const result = await fetchPage(url);
+    const result = await fetchPage(url, log);
     for (const item of result.items) {
       const pullRequest = toPullRequest(item);
       if (!pullRequest.merged) continue;
@@ -168,11 +206,15 @@ export async function fetchRecentMergedPullRequests(repository: string): Promise
   return merged;
 }
 
-/** Reviews for one open pull request. Merged rows do not need this call. */
+/**
+ * Reviews for one open pull request. Merged rows do not need this call.
+ * Null when `log` allows no more requests before the last page: a partial list is not returned.
+ */
 export async function fetchPullRequestReviews(
   repository: string,
   pullNumber: number,
-): Promise<PullRequestReview[]> {
+  log?: RateLimitLog,
+): Promise<PullRequestReview[] | null> {
   const { owner, repo } = parseRepository(repository);
   const reviews: PullRequestReview[] = [];
   const seen = new Set<string>();
@@ -181,8 +223,9 @@ export async function fetchPullRequestReviews(
 
   for (let page = 0; url && page < REVIEW_MAX_PAGES; page += 1) {
     if (seen.has(url)) break;
+    if (log && log.requestCount >= log.maxRequests) return null;
     seen.add(url);
-    const result = await fetchPage(url);
+    const result = await fetchPage(url, log);
     for (const item of result.items) {
       const review = toPullRequestReview(item);
       if (review) reviews.push(review);

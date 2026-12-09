@@ -38,6 +38,10 @@ export function reviewStatusLabel(status: ReviewStatus): string {
   return REVIEW_STATUS_LABELS[status];
 }
 
+export function isReviewStatus(value: unknown): value is ReviewStatus {
+  return (REVIEW_STATUSES as readonly unknown[]).includes(value);
+}
+
 const DECISIVE_REVIEW_STATES = new Set(["APPROVED", "CHANGES_REQUESTED", "DISMISSED"]);
 
 export function classifyReviewStatus(

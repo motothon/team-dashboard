@@ -80,7 +80,7 @@ async function loadRepository(): Promise<RefreshLoadResult> {
       setMessage("読み込み中…", "loading");
     }
 
-    const pullRequests = await loadDashboardPullRequests(repository);
+    const { pullRequests } = await loadDashboardPullRequests(repository);
     if (serial !== requestSerial) return "ok";
     const decision = decideRefresh({
       previous: shown,
