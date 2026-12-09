@@ -100,8 +100,10 @@ export type RateLimit = { limit: number; remaining: number; resetAtMs: number };
 
 /**
  * One load's requests. Every request adds to `requestCount` and keeps the latest
- * rate-limit headers, even on an error. `fetchPullRequestReviews` starts no page
- * once `requestCount` reaches `maxRequests`, and a 403 or 429 sets that to 0.
+ * rate-limit headers, even on an error. When the latest headers have remaining 0,
+ * `fetchPage` throws `rate_limit` and does not send that request, so `requestCount`
+ * stays the same. `fetchPullRequestReviews` starts no page once `requestCount`
+ * reaches `maxRequests`, and a 403 or 429 sets that to 0.
  */
 export type RateLimitLog = {
   requestCount: number;

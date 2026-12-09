@@ -1,3 +1,4 @@
+import type { ClosedList } from "./loadDashboard.ts";
 import { isReviewStatus, type ReviewStatus } from "./reviewStatus.ts";
 import type { PullRequest } from "./types.ts";
 
@@ -32,7 +33,10 @@ export type FilterOption = {
 };
 
 let criteria: FilterCriteria = { status: null, author: null };
-let source: readonly PullRequest[] = [];
+let source: { pullRequests: readonly PullRequest[]; closedList: ClosedList } = {
+  pullRequests: [],
+  closedList: "fetched",
+};
 
 export function filterCriteria(): FilterCriteria {
   return { status: criteria.status, author: criteria.author };
@@ -48,11 +52,19 @@ export function resetFilterCriteria(): void {
 
 /** Last rows given to the draw entry. Changing a filter reuses them. */
 export function sourcePullRequests(): readonly PullRequest[] {
-  return source;
+  return source.pullRequests;
 }
 
-export function setSourcePullRequests(pullRequests: readonly PullRequest[]): void {
-  source = pullRequests;
+/** Whether the closed list behind the source rows was fetched. */
+export function sourceClosedList(): ClosedList {
+  return source.closedList;
+}
+
+export function setSourcePullRequests(
+  pullRequests: readonly PullRequest[],
+  closedList: ClosedList = "fetched",
+): void {
+  source = { pullRequests, closedList };
 }
 
 export function filterPullRequests(
