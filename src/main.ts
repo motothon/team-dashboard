@@ -1,10 +1,17 @@
 import {
+  criteriaFromControls,
+  resetFilterCriteria,
+  setFilterCriteria,
+  sourcePullRequests,
+} from "./filter.ts";
+import {
   EMPTY_PULL_REQUESTS_MESSAGE,
   fetchOpenPullRequests,
   GitHubRequestError,
   githubErrorMessage,
 } from "./github.ts";
 import { renderPullRequestList } from "./render.ts";
+import type { PullRequest } from "./types.ts";
 import "./style.css";
 
 const form = required<HTMLFormElement>("#repo-form");
@@ -12,28 +19,47 @@ const input = required<HTMLInputElement>("#repository");
 const message = required<HTMLParagraphElement>("#message");
 const list = required<HTMLDivElement>("#pr-list");
 const submit = required<HTMLButtonElement>("#submit");
+const filters = required<HTMLDivElement>("#filters");
+const statusSelect = required<HTMLSelectElement>("#filter-status");
+const authorSelect = required<HTMLSelectElement>("#filter-author");
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   void showRepository(input.value);
 });
 
+statusSelect.addEventListener("change", onFilterChange);
+authorSelect.addEventListener("change", onFilterChange);
+
+function onFilterChange(): void {
+  setFilterCriteria(criteriaFromControls(statusSelect.value, authorSelect.value));
+  showLoaded(sourcePullRequests());
+}
+
 async function showRepository(repository: string): Promise<void> {
   submit.disabled = true;
+  resetFilterCriteria();
+  filters.hidden = true;
   renderPullRequestList([], list);
   setMessage("読み込み中…", "loading");
   try {
     const pullRequests = await fetchOpenPullRequests(repository);
-    renderPullRequestList(pullRequests, list);
-    if (pullRequests.length === 0) setMessage(EMPTY_PULL_REQUESTS_MESSAGE, "empty");
-    else setMessage("", "");
+    showLoaded(pullRequests);
+    filters.hidden = false;
   } catch (error) {
+    filters.hidden = true;
     renderPullRequestList([], list);
     const kind = error instanceof GitHubRequestError ? error.kind : "unavailable";
     setMessage(githubErrorMessage(error), kind);
   } finally {
     submit.disabled = false;
   }
+}
+
+function showLoaded(pullRequests: readonly PullRequest[]): void {
+  renderPullRequestList(pullRequests, list);
+  if (pullRequests.length === 0) setMessage(EMPTY_PULL_REQUESTS_MESSAGE, "empty");
+  else setMessage("", "");
 }
 
 function setMessage(text: string, kind: string): void {

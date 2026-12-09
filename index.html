@@ -26,6 +26,16 @@
       <button id="submit" type="submit">表示</button>
     </form>
     <p id="message" class="message" role="status"></p>
+    <div id="filters" class="filters" hidden>
+      <div class="filter-field">
+        <label for="filter-status">状態</label>
+        <select id="filter-status"></select>
+      </div>
+      <div class="filter-field">
+        <label for="filter-author">作成者</label>
+        <select id="filter-author"></select>
+      </div>
+    </div>
     <div id="pr-list"></div>
   </body>
 </html>

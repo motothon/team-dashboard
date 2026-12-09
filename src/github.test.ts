@@ -5,7 +5,7 @@ import {
   GitHubRequestError,
   githubErrorMessage,
 } from "./github.ts";
-import { listStatus } from "./status.ts";
+import { LIST_STATUSES, listStatus } from "./status.ts";
 import type { PullRequest } from "./types.ts";
 
 afterEach(() => {
@@ -194,6 +194,7 @@ describe("listStatus", () => {
   it("labels a draft separately from an open pull request", () => {
     expect(listStatus(base)).toBe("open");
     expect(listStatus({ ...base, draft: true })).toBe("draft");
+    expect(LIST_STATUSES).toEqual(["open", "draft"]);
   });
 });
 
