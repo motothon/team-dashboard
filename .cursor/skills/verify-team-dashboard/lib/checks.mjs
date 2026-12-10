@@ -1,6 +1,6 @@
 /** Pure judgments. The screen is compared with these, not with the app's modules. */
 
-export const STATUSES = ["awaiting_review", "changes_requested", "approved", "merged"];
+const STATUSES = ["awaiting_review", "changes_requested", "approved", "merged"];
 
 export const STATUS_LABELS = {
   awaiting_review: "レビュー待ち",
@@ -84,10 +84,6 @@ export function intervalCountingMerged(openCount, mergedCount) {
   return Math.max(1_800_000, (estimated * 3_600_000) / 50);
 }
 
-export function expectedGets(openPages, closedPages, openCount) {
-  return openPages + closedPages + openCount;
-}
-
 export function chooseRealTargets(remaining, policy) {
   if (remaining >= policy.remainingBoth) return ["qs", "team-dashboard"];
   if (remaining >= policy.remainingTeamDashboardOnly) return ["team-dashboard"];
@@ -119,7 +115,7 @@ function unique(values) {
   return new Set(values).size === values.length;
 }
 
-export function judgeColors(entries) {
+function judgeColors(entries) {
   const byStatus = new Map();
   for (const entry of entries) {
     if (!byStatus.has(entry.status)) byStatus.set(entry.status, entry);
@@ -195,7 +191,7 @@ export function judgeC11({ actual, expected, forbidden }) {
 const CLOSED_PAGES_RESERVED = 2;
 const BUDGET_BAND = 1;
 
-export function reservedBudgetGets(remaining, openPages, closedPages) {
+function reservedBudgetGets(remaining, openPages, closedPages) {
   const fromReserve = remaining - openPages - CLOSED_PAGES_RESERVED;
   if (!Number.isInteger(closedPages)) return fromReserve;
   return Math.max(fromReserve, openPages + closedPages);

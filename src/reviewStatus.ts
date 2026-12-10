@@ -75,7 +75,7 @@ export function reviewStatusOf(
 /** What the screen shows. `"unfetched"` (状態未取得) is not a `ReviewStatus`, so no menu offers it. */
 export type ListedStatus = ReviewStatus | "unfetched";
 
-export const UNFETCHED_STATUS_LABEL = "状態未取得";
+const UNFETCHED_STATUS_LABEL = "状態未取得";
 
 /** `status: null` means the loader did not get the reviews. A row without `status` is classified from `reviews`. */
 export function listedStatusOf(

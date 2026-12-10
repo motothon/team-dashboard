@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 const pidFileName = "server.pid";
 const identityFileName = "server.identity";
 
-export function isPositiveInt(value) {
+function isPositiveInt(value) {
   return /^[1-9]\d*$/.test(String(value).trim());
 }
 
@@ -26,7 +26,7 @@ export function describe(pid) {
 
 function children(pid) {
   const kids = [];
-  let entries = [];
+  let entries;
   try {
     entries = readdirSync("/proc");
   } catch {
@@ -48,7 +48,7 @@ function children(pid) {
 function listenInodes(port) {
   const inodes = new Set();
   for (const file of ["/proc/net/tcp", "/proc/net/tcp6"]) {
-    let text = "";
+    let text;
     try {
       text = readFileSync(file, "utf8");
     } catch {
@@ -75,13 +75,13 @@ function treePids(pid, seen = new Set()) {
   return ids;
 }
 
-export function isListening(pid, port) {
+function isListening(pid, port) {
   const target = Number(port);
   if (!Number.isInteger(target) || target <= 0) return false;
   const inodes = listenInodes(target);
   if (inodes.size === 0) return false;
   for (const id of treePids(pid)) {
-    let fds = [];
+    let fds;
     try {
       fds = readdirSync(`/proc/${id}/fd`);
     } catch {
@@ -112,7 +112,7 @@ export function isLive(pid) {
   }
 }
 
-export function killTree(pid) {
+function killTree(pid) {
   const id = String(pid).trim();
   if (!isPositiveInt(id)) return;
   for (const child of children(id)) killTree(child);
@@ -142,18 +142,18 @@ export function killTree(pid) {
   }
 }
 
-export function writeIdentity(runDir, pid) {
+function writeIdentity(runDir, pid) {
   const described = describe(pid);
   if (!described) throw new Error(`cannot describe pid ${pid}`);
   writeFileSync(path.join(runDir, pidFileName), `${described.pid}\n`);
   writeFileSync(path.join(runDir, identityFileName), `${JSON.stringify(described)}\n`);
 }
 
-export function teardown(runDir) {
+function teardown(runDir) {
   const pidPath = path.join(runDir, pidFileName);
   const identityPath = path.join(runDir, identityFileName);
-  let pidText = "";
-  let identity = null;
+  let pidText;
+  let identity;
   try {
     pidText = readFileSync(pidPath, "utf8").trim();
   } catch {

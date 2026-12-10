@@ -1,11 +1,11 @@
 import type { PullRequest } from "./types.ts";
 
-export type StatusCount<Status extends string = string> = {
+type StatusCount<Status extends string = string> = {
   status: Status;
   count: number;
 };
 
-export type AuthorCount = {
+type AuthorCount = {
   author: string;
   count: number;
 };
