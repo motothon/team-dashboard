@@ -59,6 +59,18 @@ export function summarize(rows) {
   };
 }
 
+export function intervalFromGets(gets) {
+  return Math.max(1_800_000, (gets * 3_600_000) / 50);
+}
+
+export function delayFromObservation({ gets, hasUnfetched, resetAtMs, nowMs }) {
+  if (hasUnfetched) {
+    const untilReset = resetAtMs == null ? 0 : Math.max(0, resetAtMs - nowMs);
+    return Math.max(1_800_000, untilReset);
+  }
+  return intervalFromGets(gets);
+}
+
 export function refreshIntervalMs(openCount) {
   const openPages = Math.max(1, Math.ceil(openCount / 100));
   const estimated = openPages + 2 + openCount;
@@ -180,46 +192,62 @@ export function judgeC11({ actual, expected, forbidden }) {
   });
 }
 
-/**
- * C13. perDisplay equals open pages + closed pages + open count.
- * A null cap only records the number. A numeric cap fails when a target is over it.
- */
+const CLOSED_PAGES_RESERVED = 2;
+const BUDGET_BAND = 1;
+
+export function reservedBudgetGets(remaining, openPages, closedPages) {
+  const fromReserve = remaining - openPages - CLOSED_PAGES_RESERVED;
+  if (!Number.isInteger(closedPages)) return fromReserve;
+  return Math.max(fromReserve, openPages + closedPages);
+}
+
 export function judgeC13({ targets, maxGetsPerDisplay }) {
-  const rows = targets.map((target) => ({
-    name: target.name,
-    perDisplay: target.perDisplay,
-    formula: expectedGets(target.openPages, target.closedPages, target.openCount),
-  }));
-  const formulaOk = rows.every((row) => row.perDisplay === row.formula);
+  const rows = targets.map((target) => {
+    const ceiling = target.remaining == null ? null : Math.max(target.remaining, 1);
+    const within = ceiling == null || target.perDisplay <= ceiling;
+    const pagesKnown = Number.isInteger(target.openPages)
+      && Number.isInteger(target.closedPages)
+      && Number.isInteger(target.openCount);
+    const expected = target.remaining == null || !Number.isInteger(target.openPages)
+      ? null
+      : reservedBudgetGets(target.remaining, target.openPages, target.closedPages);
+    const full = pagesKnown ? target.openPages + target.closedPages + target.openCount : null;
+    const capped = expected != null && full != null && full > expected;
+    const near = !capped || Math.abs(target.perDisplay - expected) <= BUDGET_BAND;
+    return {
+      name: target.name,
+      perDisplay: target.perDisplay,
+      remaining: target.remaining ?? null,
+      openPages: target.openPages ?? null,
+      ceiling,
+      expected,
+      band: capped ? BUDGET_BAND : null,
+      within,
+      near,
+    };
+  });
+  const budgetOk = rows.every((row) => row.within && row.near);
   const capOk = maxGetsPerDisplay == null || rows.every((row) => row.perDisplay <= maxGetsPerDisplay);
-  return check("C13", formulaOk && capOk ? "pass" : "fail", {
-    expected: {
-      formula: "openPages + closedPages + openCount",
-      maxGetsPerDisplay,
-    },
+  return check("C13", budgetOk && capOk ? "pass" : "fail", {
+    expected: "GET <= max(R, 1)。上限に当たる表示は max(R - openPages - 2, openPages + closedPages) の ±1",
     actual: rows,
-    note: maxGetsPerDisplay == null ? "上限は null なので件数は記録する" : `上限 ${maxGetsPerDisplay}`,
+    note: maxGetsPerDisplay == null ? "" : `上限 ${maxGetsPerDisplay}`,
   });
 }
 
-/** C14. GETs after the first 403 should be 0. On main they are not, so known_gap unless strict. */
-export function judgeC14({ afterFirst403, strict }) {
-  if (afterFirst403 === 0) {
-    return check("C14", "pass", { expected: 0, actual: 0 });
-  }
-  return check("C14", strict ? "fail" : "known_gap", {
+export function judgeC14({ scenarios }) {
+  const rows = scenarios.map((scenario) => ({
+    ...scenario,
+    ok: scenario.failureSeen === true
+      && scenario.getsAfter === 0
+      && scenario.gets <= Math.max(scenario.remaining, 1),
+  }));
+  return check("C14", rows.every((row) => row.ok) ? "pass" : "fail", {
     expected: 0,
-    actual: afterFirst403,
-    note: strict
-      ? "strict のため known_gap を fail にする"
-      : "main では最初の 403 のあとも GET が続く",
+    actual: rows,
   });
 }
 
-/**
- * C15. qs and team-dashboard stay within the hour budget.
- * express is over that budget on the 152-open mock, which is the known_gap.
- */
 export function judgeC15({ qs, teamDashboard, express, budget }) {
   const realOk = qs <= budget && teamDashboard <= budget;
   const expressOver = express > budget;
@@ -227,7 +255,7 @@ export function judgeC15({ qs, teamDashboard, express, budget }) {
   if (!realOk) result = "fail";
   else if (expressOver) result = "known_gap";
   return check("C15", result, {
-    expected: `qs と team-dashboard は ${budget} 以下。express が超えるときだけ known_gap`,
+    expected: `qs と team-dashboard と express は ${budget} 以下。express が超えるときだけ known_gap`,
     actual: { qs, "team-dashboard": teamDashboard, express },
     note: expressOver ? "known_gap は express だけ" : "",
   });

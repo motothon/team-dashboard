@@ -30,7 +30,7 @@ function expect(name, condition) {
   if (!condition) failures.push(name);
 }
 
-const shifted = judgeC11({ actual: 11_232_000, expected: 11_232_001, forbidden: 11_952_000 });
+const shifted = judgeC11({ actual: 11_160_000, expected: 11_160_001, forbidden: 11_952_000 });
 expect("a result", shifted.result === "fail");
 expect("a exit", exitCode(verdictOf([shifted])) === 1);
 
@@ -38,7 +38,7 @@ const child = spawnSync(process.execPath, [
   "--input-type=module",
   "--eval",
   `import { exitCode, judgeC11, verdictOf } from ${JSON.stringify(pathToFileURL(path.join(skillRoot, "lib/checks.mjs")).href)};
-   const result = judgeC11({ actual: 11232000, expected: 11232001, forbidden: 11952000 });
+   const result = judgeC11({ actual: 11160000, expected: 11160001, forbidden: 11952000 });
    if (result.result !== "fail") process.exit(3);
    process.exit(exitCode(verdictOf([result])));`,
 ], { encoding: "utf8" });
@@ -91,11 +91,48 @@ const capped = judgeC13({
 });
 expect("d13", capped.result === "fail");
 expect("d13 exit", exitCode(verdictOf([capped])) === 1);
+const overBudget = judgeC13({
+  targets: [{ name: "express", perDisplay: 155, remaining: 60 }],
+});
+expect("d13 budget", overBudget.result === "fail");
+const expressShape = { name: "express", remaining: 60, openPages: 2, closedPages: 1, openCount: 152 };
+for (const count of [55, 56, 57]) {
+  const result = judgeC13({ targets: [{ ...expressShape, perDisplay: count }] });
+  expect(`d13 ${count}`, result.result === "pass");
+}
+for (const count of [54, 58]) {
+  const result = judgeC13({ targets: [{ ...expressShape, perDisplay: count }] });
+  expect(`d13 ${count}`, result.result === "fail");
+}
+const reservedNine = judgeC13({ targets: [{ ...expressShape, perDisplay: 49 }] });
+expect("d13 reserved 9", reservedNine.result === "fail");
+const overCeiling = judgeC13({ targets: [{ ...expressShape, perDisplay: 61 }] });
+expect("d13 ceiling", overCeiling.result === "fail");
+const lowRemaining = judgeC13({
+  targets: [{ name: "low", perDisplay: 2, remaining: 3, openPages: 1, closedPages: 1, openCount: 10 }],
+});
+expect("d13 low", lowRemaining.result === "pass");
+const negativeReserve = judgeC13({
+  targets: [{ name: "team-dashboard", perDisplay: 2, remaining: 2, openPages: 1, closedPages: 1, openCount: 8 }],
+});
+expect("d13 negative", negativeReserve.result === "pass");
+const underBudget = judgeC13({
+  targets: [{ name: "qs", perDisplay: 12, remaining: 57, openPages: 1, closedPages: 1, openCount: 10 }],
+});
+expect("d13 under", underBudget.result === "pass");
 
-const strict = judgeC14({ afterFirst403: 95, strict: true });
-expect("d14", strict.result === "fail");
-const gap = judgeC14({ afterFirst403: 95, strict: false });
-expect("d14 gap", gap.result === "known_gap");
+const late = judgeC14({
+  scenarios: [{ name: "403/60", getsAfter: 3, failureSeen: true, gets: 10, remaining: 60 }],
+});
+expect("d14", late.result === "fail");
+const stopped = judgeC14({
+  scenarios: [{ name: "403/60", getsAfter: 0, failureSeen: true, gets: 7, remaining: 60 }],
+});
+expect("d14 stop", stopped.result === "pass");
+const unseen = judgeC14({
+  scenarios: [{ name: "403/60", getsAfter: 0, failureSeen: false, gets: 7, remaining: 60 }],
+});
+expect("d14 unseen", unseen.result === "fail");
 
 expect("remain 30", sameTargets(chooseRealTargets(30, policy), ["qs", "team-dashboard"]));
 expect("remain 29", sameTargets(chooseRealTargets(29, policy), ["team-dashboard"]));

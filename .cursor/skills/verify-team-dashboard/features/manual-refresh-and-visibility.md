@@ -24,7 +24,7 @@ Preconditions:
 - **時刻を進める.** `__setOffset(2000)`。30分の予約はまだ発火しない。
 - **今すぐ更新.** `page.click("#refresh-now")`。`#submit` が有効に戻るまで待つ。`#updated-at` の文字が変わり、`__pending()[0].fireAt` が前と異なる。
 - **隠す.** `__setVis("hidden")`。`__pending()` は空。間隔を過ぎるまで `__setOffset` しても GET は増えない。
-- **戻す.** `__setVis("visible")`。GET は 1 表示分だけ増える。
+- **戻す.** `__setVis("visible")`。増えるのは一覧の GET（開いているページと閉じたページ）だけ。レビューはキャッシュに残っていれば取り直さない。
 - **証拠.** `screens/C24-refresh.png` と `screens/C23-visibility.png`。
 
 ## Gotchas

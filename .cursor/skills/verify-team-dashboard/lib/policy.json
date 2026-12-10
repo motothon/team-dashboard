@@ -1,25 +1,19 @@
 {
   "fixtureSeed": 20261209,
-  "strict": false,
   "maxGetsPerDisplay": null,
   "hourBudget": 60,
   "rateLimitBackoffMs": 3600000,
   "minIntervalMs": 1800000,
+  "defaultRemaining": 5000,
+  "expressRemaining": 60,
+  "resetInSeconds": 7200,
   "remainingBoth": 30,
   "remainingTeamDashboardOnly": 20,
-  "firstForbiddenAt": 60,
   "repos": {
     "qs": "ljharb/qs",
     "team-dashboard": "motothon/team-dashboard",
     "express": "fixture/express",
     "screen": "fixture/screen",
     "empty": "fixture/empty"
-  },
-  "intervalsMs": {
-    "15": 1800000,
-    "48": 3672000,
-    "50": 3816000,
-    "101": 7560000,
-    "152": 11232000
   }
 }
